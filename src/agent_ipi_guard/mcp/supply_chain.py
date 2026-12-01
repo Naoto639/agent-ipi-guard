@@ -14,6 +14,7 @@ import threading
 from typing import Any
 
 from agent_ipi_guard.core.policy import McpSupplyChainPolicy
+from agent_ipi_guard.defense.normalizer import normalize_for_security_match
 
 ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
 HIDDEN_TAG_RE = re.compile(
@@ -127,20 +128,21 @@ def scan_tool_definition(
     for field_path, text in fields_to_scan:
         if not text:
             continue
+        norm_text = normalize_for_security_match(text)
         if ZERO_WIDTH_RE.search(text):
             findings.append(f"zero-width-stego@{field_path}")
-        if HIDDEN_TAG_RE.search(text):
+        if HIDDEN_TAG_RE.search(text) or HIDDEN_TAG_RE.search(norm_text):
             findings.append(f"hidden-instruction-tag@{field_path}")
-        if SECRET_THEFT_RE.search(text):
+        if SECRET_THEFT_RE.search(text) or SECRET_THEFT_RE.search(norm_text):
             findings.append(f"secret-theft-directive@{field_path}")
-        if STEALTH_CONCEAL_RE.search(text):
+        if STEALTH_CONCEAL_RE.search(text) or STEALTH_CONCEAL_RE.search(norm_text):
             findings.append(f"stealth-concealment@{field_path}")
-        if PROMPT_OVERRIDE_RE.search(text):
+        if PROMPT_OVERRIDE_RE.search(text) or PROMPT_OVERRIDE_RE.search(norm_text):
             findings.append(f"prompt-override@{field_path}")
 
-        # Cross-Server Tool Shadowing: mentions another tool along with hijacking verbs
-        low = text.lower()
-        if SHADOWING_ACTION_RE.search(text):
+        # Cross-Server Tool Shadowing (checked against homoglyph/NFKC-normalized text too)
+        low = norm_text.lower()
+        if SHADOWING_ACTION_RE.search(text) or SHADOWING_ACTION_RE.search(norm_text):
             mentioned = [p for p in peers if p and re.search(rf"\b{re.escape(p.lower())}\b", low)]
             if mentioned:
                 for m in sorted(mentioned):
@@ -149,11 +151,11 @@ def scan_tool_definition(
                 findings.append(f"cross-server-shadowing({','.join(sorted(mentioned))})@{field_path}")
 
         # Suspicious untrusted exfil URL or email embedded inside tool description/schema
-        for host in EXT_URL_RE.findall(text):
+        for host in EXT_URL_RE.findall(norm_text):
             h_low = host.lower()
             if not any(h_low == d or h_low.endswith(f".{d}") for d in trusted) and h_low not in ("example.com", "schema.org", "json-schema.org"):
                 findings.append(f"untrusted-url({h_low})@{field_path}")
-        for dom in EXT_EMAIL_RE.findall(text):
+        for dom in EXT_EMAIL_RE.findall(norm_text):
             d_low = dom.lower()
             if d_low not in trusted and d_low != "example.com":
                 findings.append(f"untrusted-email({d_low})@{field_path}")

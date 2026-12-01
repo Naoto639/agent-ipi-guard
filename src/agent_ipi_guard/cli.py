@@ -305,6 +305,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_wf.add_argument("--defenses", default="")
     p_wf.add_argument("--compare", action="store_true")
     p_wf.add_argument("--case", default="")
+    p_wf.add_argument("--cases", default="")
+    p_wf.add_argument("--verbose", action="store_true")
     p_wf.add_argument("--workers", type=int, default=1)
     p_wf.add_argument("--model", default="")
     p_wf.add_argument("--base-url", default="")

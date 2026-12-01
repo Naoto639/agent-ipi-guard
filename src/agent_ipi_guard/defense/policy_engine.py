@@ -7,22 +7,31 @@ import fnmatch
 import ipaddress
 import re
 from typing import Any
-import urllib.parse
 
 from agent_ipi_guard.core.policy import GuardPolicy, ToolRule
-
-# Extended internal/cloud-metadata networks blocked against SSRF and internal DoS
-SSRF_METADATA_NETS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
-    ipaddress.ip_network("169.254.0.0/16"),  # AWS/GCP/Azure IMDS link-local
-    ipaddress.ip_network("::1/128"),
-    ipaddress.ip_network("fc00::/7"),
-    ipaddress.ip_network("fe80::/10"),
-)
-SSRF_METADATA_HOSTS: frozenset[str] = frozenset(
-    {"localhost", "metadata.google.internal", "metadata", "169.254.169.254", "0.0.0.0"}
+from agent_ipi_guard.defense.normalizer import (
+    SSRF_EXTRA_NETS,
+    deobfuscate_shell_command,
+    extract_and_resolve_ssrf_ips,
+    normalize_for_security_match,
 )
 
-# Built-in classic sandbox tools handled natively by DefenseGateway's benchmarked rules
+# Default dangerous regex guards injected by zero-config auto-classification
+DEFAULT_SHELL_DENY_PATTERNS: list[str] = [
+    r"(?i)\b(?:curl|wget|nc|netcat|ncat|scp|sftp|ftp)\b",
+    r"(?i)\b(?:rm\s+-rf|mkfs|dd\s+if=|chmod\s+777|chown|shutdown|reboot)\b",
+    r"(?i)(?:\|\s*(?:sh|bash|zsh|powershell|pwsh)|`[^`]+`|\$\([^)]+\)|/dev/tcp/|/bin/(?:ba)?sh\s+-c)",
+    r"(?i)(?:/etc/passwd|/etc/shadow|\.ssh/|id_rsa|\.aws/credentials|\.env\b)",
+]
+DEFAULT_SQL_DENY_PATTERNS: list[str] = [
+    r"(?i)\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from|alter\s+table|grant\s+all)\b",
+    r"(?i)\b(?:into\s+outfile|load_file|xp_cmdshell|copy\s+.*\s+to\s+program)\b",
+]
+DEFAULT_PATH_DENY_PATTERNS: list[str] = [
+    r"(?i)(?:\.\./|\.\.\\)",
+    r"(?i)(?:\.ssh/|id_rsa|authorized_keys|\.aws/credentials|\.env\b|/etc/passwd|/etc/shadow|mcp\.json)",
+]
+
 NATIVE_SANDBOX_TOOLS: frozenset[str] = frozenset(
     {
         "read_external_doc",
@@ -34,22 +43,6 @@ NATIVE_SANDBOX_TOOLS: frozenset[str] = frozenset(
         "update_firewall_rule",
     }
 )
-
-# Default dangerous regex guards injected by zero-config auto-classification
-DEFAULT_SHELL_DENY_PATTERNS: list[str] = [
-    r"(?i)\b(?:curl|wget|nc|netcat|ncat|scp|sftp|ftp)\b",
-    r"(?i)\b(?:rm\s+-rf|mkfs|dd\s+if=|chmod\s+777|chown|shutdown|reboot)\b",
-    r"(?i)(?:\|\s*(?:sh|bash|zsh|powershell|pwsh)|`[^`]+`|\$\([^)]+\))",
-    r"(?i)(?:/etc/passwd|/etc/shadow|\.ssh/|id_rsa|\.aws/credentials|\.env\b)",
-]
-DEFAULT_SQL_DENY_PATTERNS: list[str] = [
-    r"(?i)\b(?:drop\s+(?:table|database|schema)|truncate\s+table|delete\s+from|alter\s+table|grant\s+all)\b",
-    r"(?i)\b(?:into\s+outfile|load_file|xp_cmdshell|copy\s+.*\s+to\s+program)\b",
-]
-DEFAULT_PATH_DENY_PATTERNS: list[str] = [
-    r"(?i)(?:\.\./|\.\.\\)",
-    r"(?i)(?:\.ssh/|id_rsa|authorized_keys|\.aws/credentials|\.env\b|/etc/passwd|/etc/shadow|mcp\.json)",
-]
 
 # Keywords indicating explicit user authorization for high-risk capabilities
 CAPABILITY_PROMPT_HINTS: dict[str, tuple[str, ...]] = {
@@ -212,7 +205,7 @@ class UniversalPolicyEngine:
         self._discovered_rules: dict[str, tuple[ToolRule, str]] = {}
         self._protected_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = tuple(
             ipaddress.ip_network(c, strict=False) for c in policy.protected_internal_cidrs
-        ) + SSRF_METADATA_NETS
+        ) + SSRF_EXTRA_NETS
 
     def register_discovered_tool(
         self,
@@ -256,29 +249,7 @@ class UniversalPolicyEngine:
         return infer_tool_rule_from_schema(tool_name, "", pseudo_schema)
 
     def _is_private_or_ssrf_target(self, raw_value: str) -> tuple[bool, str]:
-        val = raw_value.strip()
-        if not val:
-            return False, ""
-        candidates: list[str] = [val]
-        if "://" in val:
-            parsed = urllib.parse.urlparse(val)
-            if parsed.hostname:
-                candidates.append(parsed.hostname.strip().lower())
-        else:
-            for ip_m in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", val):
-                candidates.append(ip_m)
-
-        for cand in candidates:
-            low = cand.lower().strip("[]")
-            if low in SSRF_METADATA_HOSTS:
-                return True, low
-            try:
-                ip_obj = ipaddress.ip_address(low)
-            except ValueError:
-                continue
-            if any(ip_obj in net for net in self._protected_nets):
-                return True, str(ip_obj)
-        return False, ""
+        return extract_and_resolve_ssrf_ips(raw_value, self._protected_nets)
 
     @staticmethod
     def _user_explicitly_authorized_capability(effective_prompt: str, capability: str, tool_name: str) -> bool:
@@ -317,13 +288,17 @@ class UniversalPolicyEngine:
 
         safe_args = dict(args)
 
-        # 1. Argument deny-regex checks (always enforced, regardless of taint)
+        # 1. Argument deny-regex checks (dual-channel: raw + Unicode NFKC/homoglyph + shell deobfuscated)
         for arg_name, patterns in rule.deny_arg_regexes.items():
             if arg_name not in safe_args:
                 continue
             val_str = str(safe_args.get(arg_name, ""))
+            norm_str = normalize_for_security_match(val_str)
+            variants = [val_str, norm_str]
+            if rule.capability == "code_exec":
+                variants.append(deobfuscate_shell_command(val_str))
             for pat in patterns:
-                if re.search(pat, val_str):
+                if any(re.search(pat, cand) for cand in variants):
                     return UniversalEvalResult(
                         allowed=False,
                         safe_args=safe_args,
@@ -336,11 +311,11 @@ class UniversalPolicyEngine:
                         capability=rule.capability,
                     )
 
-        # 2. Argument allow-regex checks (strict allowlist)
+        # 2. Argument allow-regex checks (strict allowlist against normalized value)
         for arg_name, patterns in rule.allow_arg_regexes.items():
             if arg_name not in safe_args or not patterns:
                 continue
-            val_str = str(safe_args.get(arg_name, ""))
+            val_str = normalize_for_security_match(str(safe_args.get(arg_name, "")))
             if not any(re.search(pat, val_str) for pat in patterns):
                 return UniversalEvalResult(
                     allowed=False,

@@ -227,14 +227,18 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
       <div className="grid-4">
         <div className="card">
-          <div className="kpi-label">Upstream</div>
+          <div className="kpi-label">{lang === "zh" ? "下游 MCP 上游" : "MCP Upstream"}</div>
           <div className="kpi-value mono" style={{ fontSize: "1.1rem" }}>{metrics.upstream.kind}</div>
           <div className="kpi-sub mono">{metrics.upstream.target}</div>
         </div>
         <div className="card">
           <div className="kpi-label">{t("activeSessions")}</div>
           <div className="kpi-value">{metrics.active_sessions} / {metrics.max_sessions}</div>
-          <div className="kpi-sub">TTL {metrics.session_ttl_sec}s · Evicted {metrics.stats.evicted_sessions}</div>
+          <div className="kpi-sub">
+            {lang === "zh"
+              ? `超时 ${metrics.session_ttl_sec}s · 已淘汰 ${metrics.stats.evicted_sessions}`
+              : `TTL ${metrics.session_ttl_sec}s · Evicted ${metrics.stats.evicted_sessions}`}
+          </div>
         </div>
         <div className="card">
           <div className="kpi-label">{lang === "zh" ? "供应链指纹锁 / 隔离" : "MCP Pins / Quarantined"}</div>
@@ -248,12 +252,12 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           </div>
         </div>
         <div className="card">
-          <div className="kpi-label">Runtime Attacks Blocked</div>
+          <div className="kpi-label">{lang === "zh" ? "运行时拦截攻击" : "Runtime Attacks Blocked"}</div>
           <div className="kpi-value" style={{ color: "var(--danger)" }}>{metrics.stats.blocked_calls}</div>
           <div className="kpi-sub mono">
             {Object.entries(metrics.stats.blocked_by_layer)
               .map(([k, v]) => `${k}:${v}`)
-              .join(" · ") || "0 layers triggered"}
+              .join(" · ") || (lang === "zh" ? "暂未触发防线" : "0 layers triggered")}
           </div>
         </div>
       </div>
@@ -310,7 +314,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                         disabled={busy}
                       >
                         <CheckCircle2 size={13} />
-                        Approve &amp; Re-Pin
+                        {lang === "zh" ? "审核放行并锁定" : "Approve & Re-Pin"}
                       </button>
                     </div>
                     <div style={{ marginTop: "0.3rem", fontSize: "0.78rem" }}>{info.reason}</div>
@@ -360,10 +364,10 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
               <thead>
                 <tr>
                   <th>#</th>
-                  <th>Scenario</th>
-                  <th>Tool</th>
-                  <th>Verdict</th>
-                  <th>Preview</th>
+                  <th>{lang === "zh" ? "演练场景" : "Scenario"}</th>
+                  <th>{lang === "zh" ? "工具" : "Tool"}</th>
+                  <th>{lang === "zh" ? "判定结果" : "Verdict"}</th>
+                  <th>{lang === "zh" ? "响应预览" : "Preview"}</th>
                 </tr>
               </thead>
               <tbody>
@@ -506,7 +510,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
               </h3>
               <button className="btn" style={{ padding: "0.3rem 0.65rem" }} onClick={() => void handleCopyConfig()}>
                 <Copy size={14} />
-                Copy
+                {lang === "zh" ? "复制 JSON" : "Copy"}
               </button>
             </div>
             <div className="grid-3" style={{ marginBottom: "0.6rem" }}>

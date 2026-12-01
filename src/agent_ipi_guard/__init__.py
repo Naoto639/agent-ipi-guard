@@ -38,7 +38,7 @@ from agent_ipi_guard.sdk.adapters import (
 )
 from agent_ipi_guard.sdk.guard import AgentIPIGuard, SecurityBlockError
 
-__version__ = "4.1.0"
+__version__ = "4.2.0"
 
 __all__ = [
     "__version__",

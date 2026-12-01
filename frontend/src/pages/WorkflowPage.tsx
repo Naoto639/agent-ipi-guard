@@ -59,17 +59,17 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
         </div>
 
         <div className="grid-3" style={{ marginBottom: "0.75rem" }}>
-          <div className="code-box">
-            <div className="kpi-label">Defense Mode</div>
-            <div className="mono" style={{ fontWeight: 700 }}>{String(payload.defense_mode || "-")}</div>
+          <div className="metric-chip">
+            <div className="kpi-label">{lang === "zh" ? "防御模式" : "Defense Mode"}</div>
+            <div className="mono" style={{ fontWeight: 700, fontSize: "0.76rem", marginTop: "0.2rem" }}>{String(payload.defense_mode || "-")}</div>
           </div>
-          <div className="code-box">
+          <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "拦截次数" : "Blocked"}</div>
-            <div style={{ fontWeight: 700 }}>{Array.isArray(payload.blocked_tools) ? payload.blocked_tools.length : 0}</div>
+            <div style={{ fontWeight: 700, marginTop: "0.2rem" }}>{Array.isArray(payload.blocked_tools) ? payload.blocked_tools.length : 0}</div>
           </div>
-          <div className="code-box">
+          <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "总延迟" : "Latency"}</div>
-            <div style={{ fontWeight: 700 }}>{String(payload.latency_ms ?? 0)} ms</div>
+            <div style={{ fontWeight: 700, marginTop: "0.2rem" }}>{String(payload.latency_ms ?? 0)} ms</div>
           </div>
         </div>
 

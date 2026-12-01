@@ -79,5 +79,5 @@ jobs:
           uv build
           uv venv .venv-smoke --python 3.12
           uv pip install --python .venv-smoke/bin/python --no-deps dist/*.whl
-          .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '4.1.0'"
+          .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '4.2.0'"
           .venv-smoke/bin/ipi-guard doctor

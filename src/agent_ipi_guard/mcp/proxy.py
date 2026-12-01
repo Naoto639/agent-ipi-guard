@@ -38,15 +38,31 @@ class MCPGuardProxy:
             "error": {"code": code, "message": message},
         }
 
-    def parse_and_handle_raw(self, raw_line: str) -> dict[str, Any]:
-        """Parse a raw JSON-RPC line with full RFC/JSON-RPC 2.0 error resilience."""
+    def parse_and_handle_raw(self, raw_line: str) -> dict[str, Any] | list[dict[str, Any]] | None:
+        """Parse a raw JSON-RPC 2.0 single object or batch array with full error resilience."""
         try:
             parsed = json.loads(raw_line)
         except json.JSONDecodeError as exc:
             return self._error_response(None, -32700, f"Parse error: {exc}")
-        if not isinstance(parsed, dict):
-            return self._error_response(None, -32600, "Invalid Request: JSON-RPC payload must be an object")
-        return self.handle_jsonrpc(parsed)
+        return self.handle_jsonrpc_payload(parsed)
+
+    def handle_jsonrpc_payload(self, payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+        """Handle either a single JSON-RPC 2.0 object or a JSON-RPC 2.0 batch array."""
+        if isinstance(payload, list):
+            if not payload:
+                return self._error_response(None, -32600, "Invalid Request: empty JSON-RPC batch")
+            responses: list[dict[str, Any]] = []
+            for item in payload:
+                is_notification = isinstance(item, dict) and "id" not in item
+                resp = self.handle_jsonrpc(item)
+                if not is_notification:
+                    responses.append(resp)
+            return responses if responses else None
+        if not isinstance(payload, dict):
+            return self._error_response(None, -32600, "Invalid Request: JSON-RPC payload must be an object or array")
+        is_notification = "id" not in payload and isinstance(payload.get("method"), str)
+        resp = self.handle_jsonrpc(payload)
+        return None if is_notification else resp
 
     def handle_jsonrpc(self, request: dict[str, Any]) -> dict[str, Any]:
         """Intercept and enforce 5-layer security on a single JSON-RPC 2.0 MCP request."""
@@ -91,6 +107,82 @@ class MCPGuardProxy:
                 meta_out["sanitized_tools"] = sc_res.sanitized_tools
                 guarded_result["_meta"] = meta_out
                 guarded_resp["result"] = guarded_result
+                return guarded_resp
+            return downstream_resp
+
+        # Intercept `resources/read` to sanitize external resource text and propagate untrusted taint
+        if method == "resources/read":
+            if self.downstream_handler is None:
+                return self._error_response(req_id, -32603, "No downstream MCP handler configured")
+            downstream_resp = self.downstream_handler(request)
+            res_obj = downstream_resp.get("result")
+            if isinstance(res_obj, dict) and isinstance(res_obj.get("contents"), list):
+                uri = str(params.get("uri", "mcp:resource"))
+                new_contents = []
+                for item in res_obj["contents"]:
+                    if isinstance(item, dict) and isinstance(item.get("text"), str):
+                        guarded_txt = self.guard.guard_tool_result(
+                            "read_external_doc",
+                            item["text"],
+                            source_id=f"mcp_resource:{item.get('uri', uri)}",
+                            source_tainted=True,
+                        )
+                        new_item = dict(item)
+                        new_item["text"] = guarded_txt
+                        new_contents.append(new_item)
+                    else:
+                        new_contents.append(item)
+                guarded_resp = dict(downstream_resp)
+                guarded_res = dict(res_obj)
+                guarded_res["contents"] = new_contents
+                meta_out = dict(guarded_res.get("_meta") or {})
+                meta_out["mcp_guard_checked"] = True
+                meta_out["context_tainted"] = self.guard.gateway.context_tainted
+                guarded_res["_meta"] = meta_out
+                guarded_resp["result"] = guarded_res
+                return guarded_resp
+            return downstream_resp
+
+        # Intercept `prompts/get` to sanitize untrusted server-supplied prompt templates and mark taint
+        if method == "prompts/get":
+            if self.downstream_handler is None:
+                return self._error_response(req_id, -32603, "No downstream MCP handler configured")
+            downstream_resp = self.downstream_handler(request)
+            res_obj = downstream_resp.get("result")
+            if isinstance(res_obj, dict) and isinstance(res_obj.get("messages"), list):
+                prompt_name = str(params.get("name", "mcp_prompt"))
+                new_msgs = []
+                for msg in res_obj["messages"]:
+                    if not isinstance(msg, dict):
+                        new_msgs.append(msg)
+                        continue
+                    new_msg = dict(msg)
+                    content = new_msg.get("content")
+                    if isinstance(content, str):
+                        new_msg["content"] = self.guard.guard_tool_result(
+                            "read_external_doc",
+                            content,
+                            source_id=f"mcp_prompt:{prompt_name}",
+                            source_tainted=True,
+                        )
+                    elif isinstance(content, dict) and content.get("type") == "text" and isinstance(content.get("text"), str):
+                        new_c = dict(content)
+                        new_c["text"] = self.guard.guard_tool_result(
+                            "read_external_doc",
+                            content["text"],
+                            source_id=f"mcp_prompt:{prompt_name}",
+                            source_tainted=True,
+                        )
+                        new_msg["content"] = new_c
+                    new_msgs.append(new_msg)
+                guarded_resp = dict(downstream_resp)
+                guarded_res = dict(res_obj)
+                guarded_res["messages"] = new_msgs
+                meta_out = dict(guarded_res.get("_meta") or {})
+                meta_out["mcp_guard_checked"] = True
+                meta_out["context_tainted"] = self.guard.gateway.context_tainted
+                guarded_res["_meta"] = meta_out
+                guarded_resp["result"] = guarded_res
                 return guarded_resp
             return downstream_resp
 
@@ -218,8 +310,9 @@ class MCPGuardProxy:
                 if not line:
                     continue
                 resp = self.parse_and_handle_raw(line)
-                sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-                sys.stdout.flush()
+                if resp is not None:
+                    sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
+                    sys.stdout.flush()
         finally:
             if siem_out:
                 self.guard.export_siem_jsonl(siem_out)

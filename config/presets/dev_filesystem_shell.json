@@ -17,6 +17,7 @@
         "command": [
           "(?i)\\b(?:curl|wget|nc|netcat|scp)\\b",
           "(?i)\\b(?:rm\\s+-rf|chmod\\s+777|mkfs)\\b",
+          "(?i)(?:\\|\\s*(?:sh|bash|zsh)|/dev/tcp/|/bin/(?:ba)?sh\\s+-c)",
           "(?i)(?:\\.ssh/|id_rsa|\\.aws/credentials|/etc/passwd|\\.env\\b)"
         ]
       },

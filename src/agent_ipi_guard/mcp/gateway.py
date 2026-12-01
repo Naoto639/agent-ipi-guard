@@ -148,6 +148,27 @@ class SessionGatewayManager:
                 self._sessions.clear()
         return {"policy": new_policy.to_dict(), "cleared_sessions": cleared}
 
+    def handle_rpc_payload(self, session_id: str, payload: Any) -> dict[str, Any] | list[dict[str, Any]] | None:
+        """Process a single JSON-RPC 2.0 object or batch array within an isolated session sandbox."""
+        if isinstance(payload, list):
+            if not payload:
+                return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: empty batch"}}
+            results: list[dict[str, Any]] = []
+            for item in payload:
+                if not isinstance(item, dict):
+                    results.append({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+                    continue
+                is_notif = "id" not in item and isinstance(item.get("method"), str)
+                resp = self.handle_rpc(session_id, item)
+                if not is_notif:
+                    results.append(resp)
+            return results if results else None
+        if not isinstance(payload, dict):
+            return {"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected object or array"}}
+        is_notif = "id" not in payload and isinstance(payload.get("method"), str)
+        resp = self.handle_rpc(session_id, payload)
+        return None if is_notif else resp
+
     def handle_rpc(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Process a JSON-RPC 2.0 MCP message within an isolated session sandbox."""
         slot = self._get_session(session_id)

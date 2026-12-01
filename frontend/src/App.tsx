@@ -73,7 +73,7 @@ export function App() {
           <div>
             <div className="brand-name">
               <span>{t("brandTitle")}</span>
-              <span className="version-pill mono">v{data?.version ?? "4.0.0"}</span>
+              <span className="version-pill mono">v{data?.version ?? "4.2.0"}</span>
             </div>
             <div className="brand-sub">{t("brandSub")}</div>
           </div>

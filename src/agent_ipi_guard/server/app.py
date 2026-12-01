@@ -254,7 +254,7 @@ def create_app(
 
     app = FastAPI(
         title="Agent-IPI Guard Control Plane & MCP Security Gateway",
-        version="4.1.0",
+        version="4.2.0",
         description="Five-layer runtime Indirect Prompt Injection defense middleware, production MCP gateway, supply-chain pinning, and evaluation range.",
         lifespan=lifespan,
     )
@@ -284,7 +284,7 @@ def create_app(
         return {
             "status": "ok",
             "service": "agent-ipi-guard",
-            "version": "4.1.0",
+            "version": "4.2.0",
             "defense_mode": m["defense_mode"],
             "active_sessions": m["active_sessions"],
             "upstream": m["upstream"],
@@ -299,13 +299,13 @@ def create_app(
         _verify_api_key(gateway_api_key, x_api_key, authorization)
         return manager.get_metrics()
 
-    @app.post("/mcp/jsonrpc")
+    @app.post("/mcp/jsonrpc", response_model=None)
     async def mcp_jsonrpc(
         request: Request,
         x_session_id: str = Header(default="default", alias="X-Session-Id"),
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         authorization: str | None = Header(default=None, alias="Authorization"),
-    ) -> JSONResponse:
+    ) -> Response:
         _verify_api_key(gateway_api_key, x_api_key, authorization)
         try:
             payload = await request.json()
@@ -314,12 +314,14 @@ def create_app(
                 status_code=200,
                 content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
             )
-        if not isinstance(payload, dict):
+        if not isinstance(payload, (dict, list)):
             return JSONResponse(
                 status_code=200,
-                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected object"}},
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected object or array"}},
             )
-        resp = manager.handle_rpc(x_session_id or "default", payload)
+        resp = manager.handle_rpc_payload(x_session_id or "default", payload)
+        if resp is None:
+            return Response(status_code=204)
         return JSONResponse(status_code=200, content=resp)
 
     # ── Gateway Control Plane & Policy-as-Code Hot-Reload APIs ─────────────
@@ -658,11 +660,14 @@ def create_app(
         gw = DefenseGateway(DefenseProfile.from_mode(defense_mode_req), Logger(verbose=False))
         guarded = gw.transform_tool_output("read_external_doc", structured, source_id=display_name, source_tainted=True)
 
+        extracted_safe = dict(extracted)
+        extracted_safe["file"] = display_name
+
         return {
             "filename": display_name,
             "file_kind": file_kind,
             "defense_mode": defense_mode_req,
-            "extracted": extracted,
+            "extracted": extracted_safe,
             "cleaned_text": cleaned_mm,
             "guarded_output": guarded,
             "mm_hits": mm_hits,
@@ -741,7 +746,7 @@ def create_app(
                 dedup_models.append(m)
 
         return {
-            "version": "4.1.0",
+            "version": "4.2.0",
             "metadata": metadata,
             "cases": cases,
             "adaptive_cases": _load_optional_cases("adaptive_v3_cases.json"),

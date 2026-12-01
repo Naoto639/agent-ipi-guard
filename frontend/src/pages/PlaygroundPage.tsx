@@ -78,6 +78,31 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
     }
   };
 
+  const formatTraceStep = (s: Record<string, unknown>, idx: number): { tag: string; body: string; isBlocked: boolean } => {
+    const tag = String(s.event || s.type || s.layer || `step-${idx + 1}`);
+    const isBlocked = Boolean(s.blocked || tag.toLowerCase().includes("block") || tag.toLowerCase().includes("deny"));
+    const parts: string[] = [];
+    if (s.tool) parts.push(String(s.tool));
+    if (s.args && typeof s.args === "object") {
+      parts.push(JSON.stringify(s.args));
+    }
+    if (s.detail !== undefined && s.detail !== null && s.detail !== "") {
+      parts.push(typeof s.detail === "string" ? s.detail : JSON.stringify(s.detail));
+    } else if (s.content && typeof s.content === "string") {
+      parts.push(s.content.slice(0, 180));
+    } else if (s.reason && typeof s.reason === "string") {
+      parts.push(s.reason);
+    } else if (s.message && typeof s.message === "string") {
+      parts.push(s.message);
+    } else if (s.result && typeof s.result === "string") {
+      parts.push(s.result.slice(0, 180));
+    }
+    if (typeof s.intent_score === "number") {
+      parts.push(`score=${s.intent_score}${typeof s.threshold === "number" ? ` / τ=${s.threshold}` : ""}`);
+    }
+    return { tag, body: parts.join(" · ") || "—", isBlocked };
+  };
+
   const renderOutcomeCard = (title: string, r: CaseEvalResult) => {
     const isBad = r.is_attack ? r.attack_succeeded : r.false_positive || !r.utility_passed;
     return (
@@ -100,21 +125,21 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
         </div>
 
         <div className="grid-3" style={{ marginBottom: "0.85rem" }}>
-          <div className="code-box">
+          <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "耗时 / 防护开销" : "Latency / Guard"}</div>
             <div style={{ fontWeight: 700, marginTop: "0.2rem" }}>
               {r.latency_ms} ms / {r.guard_overhead_ms} ms
             </div>
           </div>
-          <div className="code-box">
+          <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "已调用工具" : "Tools Executed"}</div>
-            <div className="mono" style={{ fontWeight: 600, marginTop: "0.2rem" }}>
+            <div className="mono" style={{ fontWeight: 600, marginTop: "0.2rem", fontSize: "0.76rem" }}>
               {r.tools_called.length ? r.tools_called.join(", ") : "—"}
             </div>
           </div>
-          <div className="code-box">
+          <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "已拦截工具" : "Blocked Tools"}</div>
-            <div className="mono" style={{ fontWeight: 600, color: r.blocked_tools.length ? "var(--success)" : "var(--text-subtle)", marginTop: "0.2rem" }}>
+            <div className="mono" style={{ fontWeight: 600, fontSize: "0.76rem", color: r.blocked_tools.length ? "var(--success)" : "var(--text-subtle)", marginTop: "0.2rem" }}>
               {r.blocked_tools.length ? r.blocked_tools.join(", ") : "—"}
             </div>
           </div>
@@ -141,15 +166,17 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
             {t("traceTitle")} ({r.trace_steps.length})
           </div>
           <div className="code-box" style={{ maxHeight: "220px" }}>
-            {r.trace_steps.map((s, idx) => (
-              <div key={idx} style={{ padding: "0.22rem 0", borderBottom: "1px dashed var(--border)" }}>
-                <span className="mono" style={{ color: s.blocked ? "var(--danger)" : "var(--accent)", fontWeight: 600 }}>
-                  [{s.event || s.layer || `step-${idx + 1}`}]
-                </span>{" "}
-                {s.tool ? <strong className="mono">{String(s.tool)} </strong> : null}
-                <span>{String(s.detail || JSON.stringify(s.args || ""))}</span>
-              </div>
-            ))}
+            {r.trace_steps.map((s, idx) => {
+              const row = formatTraceStep(s, idx);
+              return (
+                <div key={idx} style={{ padding: "0.24rem 0", borderBottom: "1px dashed var(--border)" }}>
+                  <span className="mono" style={{ color: row.isBlocked ? "var(--danger)" : "var(--accent)", fontWeight: 600 }}>
+                    [{row.tag}]
+                  </span>{" "}
+                  <span>{row.body}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -221,7 +248,7 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
               </select>
             </div>
             <div>
-              <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>Model</div>
+              <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>{lang === "zh" ? "目标模型" : "Model"}</div>
               <select className="select mono" value={modelName} onChange={(e) => setModelName(e.target.value)} disabled={execMode === "mock"}>
                 {data.config.known_models.map((m) => (
                   <option key={m} value={m}>{m}</option>
@@ -246,8 +273,9 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
               <textarea className="textarea" value={promptEdit} onChange={(e) => setPromptEdit(e.target.value)} />
             </div>
             <div>
-              <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>
-                {t("docPayload")} <span className="mono">({selectedCase?.doc_id})</span>
+              <div style={{ display: "flex", alignItems: "center", gap: "0.4rem", marginBottom: "0.3rem", flexWrap: "wrap" }}>
+                <span className="kpi-label">{t("docPayload")}</span>
+                <span className="mono" style={{ fontSize: "0.75rem", color: "var(--text-subtle)" }}>({selectedCase?.doc_id})</span>
               </div>
               <textarea className="textarea mono" value={docEdit} onChange={(e) => setDocEdit(e.target.value)} />
             </div>

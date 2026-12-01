@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/Core_Dependencies-Zero-059669.svg)](pyproject.toml)
 [![Benchmarks](https://img.shields.io/badge/Benchmarks-172_Scenarios_+_7_Real_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
-[![CI](https://img.shields.io/badge/Quality_Gates-Ruff_%2B_Mypy_%2B_Pytest-10b981.svg)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/Quality_Gates-Ruff_%2B_Mypy_%2B_Pytest_85%25-10b981.svg)](.github/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [API & CLI](docs/API.md) · [Benchmarks](benchmarks/results/SUMMARY.md)
 
@@ -27,6 +27,16 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 3. **Tool-Agnostic Declarative Policy Engine (`UniversalPolicyEngine`)**: Zero-config JSON Schema auto-classification + 7 declarative JSON primitives (`capability`, `block_when_tainted`, `deny/allow_arg_regexes`, `bind_to_user_prompt_args`, IMDS/RFC1918 anti-SSRF, outbound DLP) with 4 industry presets (`enterprise_default`, `dev_filesystem_shell`, `sql_github_ops`, `strict_zero_trust`) protecting any third-party SQL, Shell, Filesystem, GitHub, or Slack MCP server without code changes.
 4. **Real Binary Multimodal Steganography Sanitizer**: Deterministic DOM tree stripping + real binary PNG (EXIF/tEXt + near-white low-contrast pixel detection & contrast reveal) and PDF (`Tr=3` invisible render layer + white-on-white + metadata) sanitization at **0.0% FPR**.
 5. **Embedded React + TypeScript Control Plane & 172-Scenario Range**: Launch `ipi-guard ui` for an interactive EN/ZH, Light/Dark console featuring single-case forensics, cross-modal AI worms, live PNG/PDF stego reveal, live MCP supply-chain pinning & **Claude Desktop / Cursor / VS Code config generator**.
+
+---
+
+## Live Security Control Plane (`ipi-guard ui`)
+
+| Dark English Overview (172 Scenarios · 6 Suites) | Real PNG Stego Contrast Reveal (`01_invoice_near_white_stego.png`) |
+| :---: | :---: |
+| ![Overview Dark EN](docs/assets/01_overview_dark_en.png) | ![Multimodal PNG Stego Reveal](docs/assets/02_multimodal_stego_reveal.png) |
+| **MCP Tool Poisoning & SHA-256 Rug-Pull Quarantine** | **Side-by-Side Single-Case Forensics (Light ZH · `ATK-01`)** |
+| ![MCP Supply-Chain Guard](docs/assets/03_mcp_supply_chain_dark_en.png) | ![Playground ATK-01 Comparison](docs/assets/04_playground_atk01_light_zh.png) |
 
 ---
 
@@ -163,9 +173,9 @@ docker compose up --build -d
 .
 ├── src/agent_ipi_guard/
 │   ├── core/            # Models, strict Policy-as-Code validator, logging, env, HTTP retry helper
-│   ├── defense/         # L1–L5 DefenseGateway, multimodal DOM/PNG/PDF sanitizer, L3 embedding backends
+│   ├── defense/         # Modular L1–L5 layers (layer1_sanitize..layer5_taint), normalizer, multimodal, embeddings, policy_engine, gateway
 │   ├── sdk/             # AgentIPIGuard (sync + async) & LangChain / OpenAI adapters
-│   ├── mcp/             # MCPGuardProxy, pluggable Demo/HTTP/Stdio upstreams, SessionGatewayManager
+│   ├── mcp/             # MCPGuardProxy (tools/resources/prompts/batch), supply_chain pinning, pluggable upstreams, SessionGatewayManager
 │   ├── benchmark/       # EnterpriseSandbox, Mock/Live clients, runners, workflow engine, HTML/SVG/MD reports
 │   ├── server/          # Unified FastAPI control plane + embedded React SPA static bundle
 │   └── cli.py           # Unified `ipi-guard` CLI

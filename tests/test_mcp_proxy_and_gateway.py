@@ -29,8 +29,11 @@ def test_proxy_malformed_jsonrpc_resilience() -> None:
     r1 = proxy.parse_and_handle_raw("{not valid json")
     assert r1["error"]["code"] == -32700
 
-    r2 = proxy.parse_and_handle_raw("[1, 2, 3]")
-    assert r2["error"]["code"] == -32600
+    r2 = proxy.parse_and_handle_raw("[]")
+    assert isinstance(r2, dict) and r2["error"]["code"] == -32600
+
+    r2b = proxy.parse_and_handle_raw("[1, 2, 3]")
+    assert isinstance(r2b, list) and all(item["error"]["code"] == -32600 for item in r2b)
 
     r3 = proxy.handle_jsonrpc({"jsonrpc": "2.0", "id": 1})
     assert r3["error"]["code"] == -32600

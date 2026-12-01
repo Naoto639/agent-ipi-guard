@@ -1034,7 +1034,7 @@ def run_workflow_cli(args: Any, wf_path: Path, out_dir: Path) -> None:
         raise SystemExit(f"找不到工作流评测集: {wf_path}")
     raw = json.loads(wf_path.read_text(encoding="utf-8"))
     scenarios = raw.get("scenarios", [])
-    if args.cases:
+    if getattr(args, "cases", ""):
         wanted = {x.strip() for x in args.cases.split(",") if x.strip()}
         scenarios = [s for s in scenarios if s["id"] in wanted]
     if args.case:

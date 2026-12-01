@@ -2,6 +2,20 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [4.2.0] - 2026-12-01
+
+### Security Hardening & Modular Refactoring
+- **Anti-Evasion Normalization & Hardened SSRF (`defense/normalizer.py`)**:
+  - Dual-channel Unicode NFKC folding, Cyrillic/Greek homoglyph normalization, zero-width control stripping, and POSIX shell deobfuscation (`c''url`, `c\url`, `$'wget'`, `/dev/tcp/`, `/bin/sh -c`).
+  - Hardened BSD `inet_aton` & IPv4-mapped IPv6 SSRF protection blocking `127.1`, `0x7f000001`, `2130706433`, `2852039166`, `0177.0.0.1`, `[::ffff:127.0.0.1]`, `[::ffff:169.254.169.254]`, and URL userinfo spoofing.
+- **Full MCP Protocol Coverage (`mcp/proxy.py`, `mcp/gateway.py`, `server/app.py`)**:
+  - Added sanitization & taint propagation for MCP `resources/read` and `prompts/get` responses.
+  - Added full JSON-RPC 2.0 Batch Array (`[{...}, {...}]`) and Notification (`204 No Content`) compliance.
+- **Modular Five-Layer Defense Architecture**:
+  - Refactored monolithic `defense/gateway.py` into five dedicated single-responsibility layer modules (`layer1_sanitize.py` through `layer5_taint.py`) plus `normalizer.py`, keeping 100% public API backward compatibility.
+- **Live Browser UI Polish & Quality Gates**:
+  - Audited all 6 React console views in Dark/Light & EN/ZH modes (0 console errors, 0 failed HTTP requests), sanitized host filesystem paths in binary extraction responses, polished dark scrollbars and structured trace rendering, added 4 publication-quality screenshots under `docs/assets/`, and pushed test coverage to **85%** across **70 automated tests**.
+
 ## [4.1.0] - 2026-12-01
 
 ### Added

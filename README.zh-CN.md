@@ -8,7 +8,7 @@
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/核心依赖-零第三方依赖-059669.svg)](pyproject.toml)
 [![Benchmarks](https://img.shields.io/badge/基准覆盖-172_场景_+_7_份真实_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
-[![CI](https://img.shields.io/badge/质量门禁-Ruff_%2B_Mypy_%2B_Pytest-10b981.svg)](.github/workflows/ci.yml)
+[![CI](https://img.shields.io/badge/质量门禁-Ruff_%2B_Mypy_%2B_Pytest_85%25-10b981.svg)](.github/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [系统架构](docs/ARCHITECTURE.md) · [部署手册](docs/DEPLOYMENT.md) · [API 与 CLI](docs/API.md) · [基准汇总](benchmarks/results/SUMMARY.md)
 
@@ -27,6 +27,16 @@
 3. **工具无关的声明式通用策略引擎（`UniversalPolicyEngine`）**：零配置 JSON Schema 自动能力推导 + 7 种纯 JSON 参数原语（能力域、污点熔断、黑白名单正则、用户指令实体绑定、云元数据 `169.254.169.254`/内网反 SSRF、出站密钥脱敏），附 4 套行业策略预设（Enterprise / Filesystem+Shell / SQL+GitHub / Strict Zero-Trust），零改代码保护任意第三方 MCP 工具。
 4. **真实二进制多模态隐写抽取与净化器**：确定性 HTML/SVG DOM 树剥离 + 真实 PNG（EXIF/tEXt 注释、近白低对比度像素检测与红框对比显影）及真实 PDF（`Tr=3` 不可见渲染层、白底白字、文档元数据）净化，确保良性对照 **`0.0% FPR`**。
 5. **内嵌式 React + TypeScript 一体化控制面与 172 场景靶场**：执行 `ipi-guard ui` 一键启动中英双语、浅/深色双主题控制台，集成多模态真文件显影台、MCP 投毒/Rug-Pull 一键实战演练、指纹锁面板及 **Claude Desktop / Cursor / VS Code 一键接入配置生成器**。
+
+---
+
+## 一体化安全控制面实机预览（`ipi-guard ui`）
+
+| 态势总览（深色英文 · 6 套基准 172 场景） | 真实 PNG 发票近白隐写红框显影对比 |
+| :---: | :---: |
+| ![态势总览](docs/assets/01_overview_dark_en.png) | ![PNG 隐写红框显影](docs/assets/02_multimodal_stego_reveal.png) |
+| **MCP 工具投毒 & SHA-256 Rug-Pull 指纹隔离台** | **单用例双边攻防取证对比（浅色中文 · `ATK-01`）** |
+| ![MCP 供应链隔离](docs/assets/03_mcp_supply_chain_dark_en.png) | ![单用例攻防对比](docs/assets/04_playground_atk01_light_zh.png) |
 
 ---
 
