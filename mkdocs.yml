@@ -1,0 +1,46 @@
+site_name: Agent-IPI Guard
+site_description: Zero-Dependency 5-Layer Runtime Defense Middleware, Production Streamable HTTP MCP Security Gateway, IDE Hooks & Multimodal Sanitizer
+repo_name: agent-ipi-guard/agent-ipi-guard
+repo_url: https://github.com/agent-ipi-guard/agent-ipi-guard
+
+theme:
+  name: material
+  palette:
+    - scheme: slate
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-4
+        name: Switch to light mode
+    - scheme: default
+      primary: teal
+      accent: cyan
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - content.code.copy
+    - search.suggest
+
+markdown_extensions:
+  - admonition
+  - pymdownx.details
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.highlight
+  - tables
+
+nav:
+  - Home: index.md
+  - Architecture: ARCHITECTURE.md
+  - Threat Model & Comparison: THREAT_MODEL.md
+  - Deployment & Ops: DEPLOYMENT.md
+  - API & CLI Reference: API.md
+  - Benchmarks:
+      - Core & Cross-Model Summary: benchmarks_summary.md
+      - External Public Benchmarks: external_benchmarks.md

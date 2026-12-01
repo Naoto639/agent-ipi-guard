@@ -10,7 +10,7 @@
 [![Benchmarks](https://img.shields.io/badge/基准覆盖-172_场景_+_7_份真实_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
 [![CI](https://img.shields.io/badge/质量门禁-Ruff_%2B_Mypy_%2B_Pytest_85%25-10b981.svg)](.github/workflows/ci.yml)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [系统架构](docs/ARCHITECTURE.md) · [部署手册](docs/DEPLOYMENT.md) · [API 与 CLI](docs/API.md) · [基准汇总](benchmarks/results/SUMMARY.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [系统架构](docs/ARCHITECTURE.md) · [威胁模型与竞品对比](docs/THREAT_MODEL.md) · [部署手册](docs/DEPLOYMENT.md) · [API 与 CLI](docs/API.md) · [基准汇总](benchmarks/results/SUMMARY.md) · [外部公开基准](benchmarks/results/EXTERNAL_BENCHMARKS.md)
 
 </div>
 
@@ -61,7 +61,7 @@ flowchart LR
 
 ## 核心实测成果一览
 
-在 4 款真实工具调用大模型（`Agents-A1`、`Sage-A1.5`、`intern-s2`、`deepseek-v4.1-flash-1017`）与 **148 场景** 基准上的实测汇总（完整数据见 [`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md)）：
+在 4 款真实工具调用大模型（`Agents-A1`、`Sage-A1.5`、`intern-s2`、`deepseek-v4.1-flash-1017`）、**6 套 172 场景自建基准**（[`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md)）及 **3 套第三方公开基准体系（AgentDojo / InjecAgent / MCPTox，含诚实残余风险披露见 [`benchmarks/results/EXTERNAL_BENCHMARKS.md`](benchmarks/results/EXTERNAL_BENCHMARKS.md)）** 上的实测汇总：
 
 | 评测维度 | 无防护 (`none`) 攻击成功率 ASR | 开启 `defense_v3_compact` ASR | 良性误报率 FPR | 开销 / 吞吐表现 |
 | :--- | :---: | :---: | :---: | :--- |

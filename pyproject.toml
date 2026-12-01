@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-ipi-guard"
-version = "4.2.0"
+version = "5.0.0"
 description = "Zero-dependency 5-layer runtime defense middleware, production MCP security gateway, multimodal sanitizer, and evaluation range against Indirect Prompt Injection (IPI) in LLM agents."
 readme = "README.md"
 license = "Apache-2.0"
@@ -60,6 +60,17 @@ neural-train = [
   "torch>=2.2.0",
   "numpy>=1.26.0",
 ]
+ml = [
+  "onnxruntime>=1.18.0",
+  "tokenizers>=0.20.0",
+]
+distributed = [
+  "redis>=5.0.0",
+]
+otel = [
+  "opentelemetry-api>=1.26.0",
+  "opentelemetry-sdk>=1.26.0",
+]
 bench-gen = [
   "reportlab>=4.0.0",
   "matplotlib>=3.8.0",
@@ -92,6 +103,7 @@ Documentation = "https://github.com/agent-ipi-guard/agent-ipi-guard/tree/main/do
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_ipi_guard"]
 artifacts = [
+  "src/agent_ipi_guard/_data/**",
   "src/agent_ipi_guard/server/static/**",
   "src/agent_ipi_guard/py.typed",
 ]
@@ -99,8 +111,9 @@ artifacts = [
 [tool.hatch.build.targets.sdist]
 include = [
   "src/agent_ipi_guard/**",
-  "config/guard_policy.json",
+  "config/**",
   "datasets/*.json",
+  "samples/**",
   "models/l3_neural_intent_v1.npz",
   "examples/*.py",
   "tests/**",

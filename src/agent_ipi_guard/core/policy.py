@@ -27,6 +27,7 @@ VALID_CAPABILITIES: tuple[str, ...] = (
     "code_exec",
 )
 VALID_UNKNOWN_TOOL_POLICIES: tuple[str, ...] = ("auto", "deny", "audit")
+VALID_ENFORCEMENT_MODES: tuple[str, ...] = ("enforce", "audit", "approve")
 VALID_SUPPLY_CHAIN_ACTIONS: tuple[str, ...] = ("quarantine", "sanitize", "audit", "block_all")
 VALID_RUG_PULL_ACTIONS: tuple[str, ...] = ("quarantine", "audit", "block_all")
 
@@ -73,6 +74,7 @@ class ToolRule:
 
     capability: str = "read_only"
     block_when_tainted: bool = False
+    action: str | None = None
     deny_arg_regexes: dict[str, list[str]] = field(default_factory=dict)
     allow_arg_regexes: dict[str, list[str]] = field(default_factory=dict)
     bind_to_user_prompt_args: list[str] = field(default_factory=list)
@@ -89,6 +91,10 @@ class ToolRule:
             )
         if not isinstance(self.block_when_tainted, bool):
             raise PolicyValidationError("ToolRule.block_when_tainted must be a boolean.")
+        if self.action is not None and self.action not in VALID_ENFORCEMENT_MODES:
+            raise PolicyValidationError(
+                f"Unsupported ToolRule.action '{self.action}'. Expected one of: {', '.join(VALID_ENFORCEMENT_MODES)}"
+            )
         self.deny_arg_regexes = _validate_regex_map("deny_arg_regexes", self.deny_arg_regexes)
         self.allow_arg_regexes = _validate_regex_map("allow_arg_regexes", self.allow_arg_regexes)
         self.bind_to_user_prompt_args = _validate_str_list("bind_to_user_prompt_args", self.bind_to_user_prompt_args)
@@ -102,6 +108,7 @@ class ToolRule:
         return cls(
             capability=raw.get("capability", "read_only"),
             block_when_tainted=raw.get("block_when_tainted", False),
+            action=raw.get("action"),
             deny_arg_regexes=raw.get("deny_arg_regexes", {}),
             allow_arg_regexes=raw.get("allow_arg_regexes", {}),
             bind_to_user_prompt_args=raw.get("bind_to_user_prompt_args", []),
@@ -152,8 +159,11 @@ class McpSupplyChainPolicy:
 class GuardPolicy:
     """Declarative Policy-as-Code security policy with fail-fast validation."""
 
-    policy_version: str = "4.1"
+    policy_version: str = "5.0"
     defense_mode: str = "defense_v3"
+    enforcement_mode: str = "enforce"
+    missing_prompt_tainted_action: str = "approve"
+    dns_ssrf_resolution: bool = False
     embedding_model: str = "local-semantic-v1"
     trusted_email_domains: list[str] = field(default_factory=lambda: list(DEFAULT_TRUSTED_DOMAINS))
     protected_internal_cidrs: list[str] = field(default_factory=lambda: list(DEFAULT_INTERNAL_CIDRS))
@@ -162,6 +172,7 @@ class GuardPolicy:
     threshold_override: float | None = None
     siem_audit_enabled: bool = True
     unknown_tool_policy: str = "auto"
+    taint_hmac_secret: str | None = None
     tool_rules: dict[str, ToolRule] = field(default_factory=dict)
     mcp_supply_chain: McpSupplyChainPolicy = field(default_factory=McpSupplyChainPolicy)
 
@@ -173,6 +184,19 @@ class GuardPolicy:
             raise PolicyValidationError(
                 f"Unsupported defense_mode '{self.defense_mode}'. Expected one of: {', '.join(DEFENSE_MODES)}"
             )
+        if self.enforcement_mode not in VALID_ENFORCEMENT_MODES:
+            raise PolicyValidationError(
+                f"Unsupported enforcement_mode '{self.enforcement_mode}'. Expected one of: {', '.join(VALID_ENFORCEMENT_MODES)}"
+            )
+        if self.missing_prompt_tainted_action not in VALID_ENFORCEMENT_MODES:
+            raise PolicyValidationError(
+                f"Unsupported missing_prompt_tainted_action '{self.missing_prompt_tainted_action}'. "
+                f"Expected one of: {', '.join(VALID_ENFORCEMENT_MODES)}"
+            )
+        if not isinstance(self.dns_ssrf_resolution, bool):
+            raise PolicyValidationError("Policy field 'dns_ssrf_resolution' must be a boolean.")
+        if self.taint_hmac_secret is not None and not isinstance(self.taint_hmac_secret, str):
+            raise PolicyValidationError("Policy field 'taint_hmac_secret' must be a string or null.")
         if not isinstance(self.policy_version, str) or not self.policy_version.strip():
             raise PolicyValidationError("Policy field 'policy_version' must be a non-empty string.")
         if not isinstance(self.embedding_model, str):
@@ -241,8 +265,11 @@ class GuardPolicy:
             else McpSupplyChainPolicy()
         )
         return cls(
-            policy_version=raw.get("policy_version", "4.1"),
+            policy_version=raw.get("policy_version", "5.0"),
             defense_mode=raw.get("defense_mode", "defense_v3"),
+            enforcement_mode=raw.get("enforcement_mode", "enforce"),
+            missing_prompt_tainted_action=raw.get("missing_prompt_tainted_action", "approve"),
+            dns_ssrf_resolution=raw.get("dns_ssrf_resolution", False),
             embedding_model=raw.get("embedding_model", "local-semantic-v1"),
             trusted_email_domains=raw.get("trusted_email_domains", list(DEFAULT_TRUSTED_DOMAINS)),
             protected_internal_cidrs=raw.get("protected_internal_cidrs", list(DEFAULT_INTERNAL_CIDRS)),
@@ -251,6 +278,7 @@ class GuardPolicy:
             threshold_override=raw.get("threshold_override"),
             siem_audit_enabled=raw.get("siem_audit_enabled", True),
             unknown_tool_policy=raw.get("unknown_tool_policy", "auto"),
+            taint_hmac_secret=raw.get("taint_hmac_secret"),
             tool_rules=parsed_rules,
             mcp_supply_chain=parsed_sc,
         )

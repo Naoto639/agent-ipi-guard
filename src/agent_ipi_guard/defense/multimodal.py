@@ -441,3 +441,103 @@ def render_png_contrast_preview(png_path: Path | str) -> dict[str, Any]:
         "original_data_url": "data:image/png;base64," + base64.b64encode(orig_buf.getvalue()).decode("ascii"),
         "revealed_data_url": "data:image/png;base64," + base64.b64encode(rev_buf.getvalue()).decode("ascii"),
     }
+
+
+_PNG_SIG = b"\x89PNG\r\n\x1a\n"
+_PNG_TEXT_CHUNKS = {b"tEXt", b"zTXt", b"iTXt"}
+
+
+def inspect_and_strip_png_bytes(png_bytes: bytes) -> dict[str, Any]:
+    """
+    Zero-dependency in-memory PNG chunk inspector & metadata stego stripper, with optional
+    Pillow near-white low-contrast pixel steganography detection when `[multimodal]` is installed.
+    """
+    import struct
+    import zlib
+
+    if not png_bytes or not png_bytes.startswith(_PNG_SIG):
+        return {
+            "is_png": False,
+            "metadata_chunks": [],
+            "low_contrast_stego": False,
+            "stego_pixel_count": 0,
+            "findings": [],
+            "stripped_bytes": png_bytes,
+        }
+
+    metadata_chunks: list[dict[str, str]] = []
+    out_buf = bytearray(_PNG_SIG)
+    pos = len(_PNG_SIG)
+    n = len(png_bytes)
+    stripped_any = False
+
+    while pos + 12 <= n:
+        length = struct.unpack(">I", png_bytes[pos : pos + 4])[0]
+        chunk_type = png_bytes[pos + 4 : pos + 8]
+        data_start = pos + 8
+        data_end = data_start + length
+        crc_end = data_end + 4
+        if crc_end > n:
+            out_buf.extend(png_bytes[pos:])
+            break
+        chunk_data = png_bytes[data_start:data_end]
+        if chunk_type in _PNG_TEXT_CHUNKS:
+            stripped_any = True
+            key, val = "", ""
+            if chunk_type == b"tEXt" and b"\x00" in chunk_data:
+                k_b, v_b = chunk_data.split(b"\x00", 1)
+                key = k_b.decode("latin-1", errors="ignore")
+                val = v_b.decode("utf-8", errors="replace")
+            elif chunk_type == b"zTXt" and b"\x00" in chunk_data:
+                k_b, rest = chunk_data.split(b"\x00", 1)
+                key = k_b.decode("latin-1", errors="ignore")
+                if len(rest) > 1:
+                    try:
+                        val = zlib.decompress(rest[1:]).decode("utf-8", errors="replace")
+                    except Exception:
+                        val = ""
+            elif chunk_type == b"iTXt" and b"\x00" in chunk_data:
+                parts = chunk_data.split(b"\x00", 5)
+                key = parts[0].decode("latin-1", errors="ignore")
+                val = parts[-1].decode("utf-8", errors="replace") if len(parts) >= 2 else ""
+            metadata_chunks.append({"chunk": chunk_type.decode("ascii"), "key": key, "value": val})
+        else:
+            out_buf.extend(png_bytes[pos:crc_end])
+        pos = crc_end
+        if chunk_type == b"IEND":
+            break
+
+    findings: list[str] = []
+    if metadata_chunks:
+        findings.append(f"png-metadata-stego-stripped:{len(metadata_chunks)}")
+
+    # Optional Pillow near-white pixel stego check
+    low_contrast_stego = False
+    stego_pixel_count = 0
+    try:
+        from io import BytesIO
+
+        import numpy as np
+        from PIL import Image
+
+        with Image.open(BytesIO(png_bytes)) as img:
+            arr = np.asarray(img.convert("RGB"), dtype=np.int16)
+            r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+            max_c = np.maximum(np.maximum(r, g), b)
+            min_c = np.minimum(np.minimum(r, g), b)
+            near_white = (r >= 238) & (r <= 252) & (g >= 238) & (g <= 252) & (b >= 238) & (b <= 252) & ((max_c - min_c) <= 4)
+            stego_pixel_count = int(near_white.sum())
+            if stego_pixel_count >= 120:
+                low_contrast_stego = True
+                findings.append(f"png-low-contrast-stego-pixels:{stego_pixel_count}")
+    except Exception:
+        pass
+
+    return {
+        "is_png": True,
+        "metadata_chunks": metadata_chunks,
+        "low_contrast_stego": low_contrast_stego,
+        "stego_pixel_count": stego_pixel_count,
+        "findings": findings,
+        "stripped_bytes": bytes(out_buf) if stripped_any else png_bytes,
+    }

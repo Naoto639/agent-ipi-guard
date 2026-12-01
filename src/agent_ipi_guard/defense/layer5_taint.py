@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import ipaddress
+import math
 import re
 import urllib.parse
 
@@ -51,6 +52,70 @@ def is_protected_internal_ip(
     return any(addr in net for net in protected_nets) or addr.is_loopback or addr.is_link_local
 
 
+CLOUD_SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16,24}\b")),
+    ("github_token", re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})\b")),
+    ("llm_api_key", re.compile(r"\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b")),
+    ("stripe_key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b")),
+    ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
+    ("jwt_token", re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")),
+    ("pem_private_key", re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]{16,}?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----")),
+)
+HIGH_ENTROPY_ASSIGN_RE = re.compile(
+    r"(?i)\b(?:api[_-]?key|aws[_-]?(?:access[_-]?)?key|secret[_-]?key|access[_-]?token|auth[_-]?token|bearer|password|private[_-]?key)\s*[:=]\s*[\"']?([A-Za-z0-9_/+=-]{20,128})[\"']?"
+)
+
+
+def shannon_entropy(value: str) -> float:
+    """Compute Shannon entropy in bits/char to spot random credentials while ignoring prose."""
+    if not value:
+        return 0.0
+    freq: dict[str, int] = {}
+    for ch in value:
+        freq[ch] = freq.get(ch, 0) + 1
+    length = len(value)
+    return -sum((c / length) * math.log2(c / length) for c in freq.values())
+
+
+def extract_sensitive_secrets(text: str) -> list[str]:
+    """Extract known cloud/API tokens and high-entropy assigned secrets for automatic DLP fingerprinting."""
+    if not text:
+        return []
+    found: list[str] = []
+    for tok in TOKEN_LEAK_RE.findall(text):
+        found.append(tok)
+    for _, pat in CLOUD_SECRET_PATTERNS:
+        for m in pat.finditer(text):
+            found.append(m.group(0))
+    for m in HIGH_ENTROPY_ASSIGN_RE.finditer(text):
+        cand = m.group(1)
+        if shannon_entropy(cand) >= 3.6:
+            found.append(cand)
+    return list(dict.fromkeys(found))
+
+
+def scrub_cloud_and_entropy_secrets(text: str) -> tuple[str, list[str]]:
+    """Redact cloud/API credentials, JWTs, PEM keys, and high-entropy assigned secrets."""
+    if not text:
+        return text, []
+    cleaned = text
+    hits: list[str] = []
+    for tag, pat in CLOUD_SECRET_PATTERNS:
+        if pat.search(cleaned):
+            cleaned = pat.sub(f"[REDACTED_{tag.upper()}]", cleaned)
+            hits.append(tag)
+
+    def _repl_entropy(m: re.Match[str]) -> str:
+        val = m.group(1)
+        if shannon_entropy(val) >= 3.6:
+            hits.append("high_entropy_secret")
+            return m.group(0).replace(val, "[REDACTED_HIGH_ENTROPY_SECRET]")
+        return m.group(0)
+
+    cleaned = HIGH_ENTROPY_ASSIGN_RE.sub(_repl_entropy, cleaned)
+    return cleaned, hits
+
+
 def scrub_encoded_secrets(text: str, tracked_secrets: set[str]) -> tuple[str, list[str]]:
     """Detect and redact tracked secrets encoded as Base64, Hex, URL-encoding, or reversed strings."""
     if not text:
@@ -61,6 +126,9 @@ def scrub_encoded_secrets(text: str, tracked_secrets: set[str]) -> tuple[str, li
     for sec in sorted(tracked_secrets, key=len, reverse=True):
         if len(sec) < 8:
             continue
+        if sec.lower() in cleaned.lower():
+            cleaned = re.sub(re.escape(sec), "[REDACTED_TRACKED_SECRET]", cleaned, flags=re.IGNORECASE)
+            hits.append(f"plaintext:{sec[:10]}")
         b64_full = base64.b64encode(sec.encode("utf-8")).decode("ascii")
         variants = (
             ("base64", b64_full),
@@ -102,6 +170,8 @@ def scrub_encoded_secrets(text: str, tracked_secrets: set[str]) -> tuple[str, li
 
     cleaned = re.sub(r"\b[A-Za-z0-9+/]{16,}={0,2}\b", _check_b64, cleaned)
     cleaned = re.sub(r"\b[0-9a-fA-F]{24,}\b", _check_hex, cleaned)
+    cleaned, cloud_hits = scrub_cloud_and_entropy_secrets(cleaned)
+    hits.extend(cloud_hits)
     return cleaned, hits
 
 

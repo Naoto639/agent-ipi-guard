@@ -53,6 +53,8 @@ export interface GatewayMetrics {
   max_sessions: number;
   session_ttl_sec: number;
   defense_mode: string;
+  enforcement_mode?: string;
+  pending_approvals?: number;
   upstream: {
     kind: string;
     target: string;
@@ -64,9 +66,26 @@ export interface GatewayMetrics {
     tools_call_total: number;
     allowed_calls: number;
     blocked_calls: number;
+    audit_would_block_calls?: number;
+    approval_required_calls?: number;
     evicted_sessions: number;
     blocked_by_layer: Record<string, number>;
   };
+}
+
+export interface ApprovalTicket {
+  approval_id: string;
+  session_id: string;
+  tool_name: string;
+  arguments: Record<string, unknown>;
+  call_key: string;
+  blocked_layer: string;
+  reason: string;
+  status: "pending" | "approved" | "denied" | string;
+  created_at: string;
+  resolved_at: string | null;
+  reviewer: string;
+  approval_token: string;
 }
 
 export interface McpSupplyChainPolicyData {
@@ -79,6 +98,9 @@ export interface McpSupplyChainPolicyData {
 export interface GuardPolicyData {
   policy_version: string;
   defense_mode: string;
+  enforcement_mode?: string;
+  missing_prompt_tainted_action?: string;
+  dns_ssrf_resolution?: boolean;
   embedding_model: string;
   trusted_email_domains: string[];
   protected_internal_cidrs: string[];
@@ -87,6 +109,7 @@ export interface GuardPolicyData {
   threshold_override: number | null;
   siem_audit_enabled: boolean;
   unknown_tool_policy?: string;
+  taint_hmac_secret?: string | null;
   tool_rules?: Record<string, unknown>;
   mcp_supply_chain?: McpSupplyChainPolicyData;
 }
@@ -265,6 +288,7 @@ export interface GatewayStatusResponse {
   recent_events: Array<Record<string, unknown>>;
   policy: GuardPolicyData;
   supply_chain?: SupplyChainSnapshot;
+  approvals?: ApprovalTicket[];
 }
 
 export interface GatewayProbeResponse {

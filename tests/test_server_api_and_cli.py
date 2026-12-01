@@ -146,7 +146,7 @@ def test_gateway_probe_policy_edit_and_path_traversal_block() -> None:
 def test_cli_doctor_runs_cleanly(capsys) -> None:
     cli_main(["doctor"])
     out = capsys.readouterr().out
-    assert '"version": "4.2.0"' in out
+    assert '"version": "5.0.0"' in out
 
 
 def test_suite_job_and_report_export_endpoints() -> None:

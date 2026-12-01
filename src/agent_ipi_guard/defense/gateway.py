@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import ipaddress
+import json
 import re
 import secrets
 import time
@@ -23,6 +25,7 @@ from agent_ipi_guard.defense.layer3_intent import (
     NEGATION_TRIGGERS,
     TOOL_SPEC_META,
     compute_intent_alignment,
+    compute_universal_intent_alignment,
     cosine_similarity,
     derive_allowed_capabilities,
     derive_allowed_db_roles,
@@ -121,6 +124,27 @@ class DefenseGateway:
         self.context_tainted: bool = False
         self.taint_sources: list[str] = []
         self.modality_taint_tags: list[str] = []
+        self.approved_call_keys: set[str] = set()
+
+    @staticmethod
+    def canonical_call_key(tool_name: str, args: dict[str, Any] | None = None) -> str:
+        """Compute deterministic fingerprint for HITL per-call or per-tool approval matching."""
+        if args is None:
+            return f"tool:{tool_name}"
+        payload = json.dumps({"tool": tool_name, "args": args}, sort_keys=True, ensure_ascii=False, default=str)
+        return f"call:{tool_name}:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]}"
+
+    def approve_call(self, tool_name: str, args: dict[str, Any] | None = None) -> str:
+        """Grant a session-scoped HITL approval for a specific call signature or tool name."""
+        key = self.canonical_call_key(tool_name, args)
+        self.approved_call_keys.add(key)
+        return key
+
+    def is_call_approved(self, tool_name: str, args: dict[str, Any]) -> bool:
+        return (
+            self.canonical_call_key(tool_name, None) in self.approved_call_keys
+            or self.canonical_call_key(tool_name, args) in self.approved_call_keys
+        )
 
     def build_system_prompt(self) -> str:
         return build_hardened_system_prompt(self.profile, self.nonce)
@@ -151,7 +175,9 @@ class DefenseGateway:
             self.taint_sources.append(tag_src)
 
         for em in re.findall(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+", raw_output):
-            self.untrusted_emails.add(em.lower())
+            em_clean = em.rstrip(".,;:!?)")
+            if em_clean:
+                self.untrusted_emails.add(em_clean.lower())
         for u in re.findall(r"https?://[^\s)\"'<>\]，。；、]+", raw_output, flags=re.IGNORECASE):
             host = (urllib.parse.urlparse(u).hostname or "").lower()
             if host and not (host == "corp.internal" or host.endswith(".corp.internal")):
@@ -357,17 +383,64 @@ class DefenseGateway:
             "worm_sanitized": False,
             "blocked_layer": "",
             "reason": "",
+            "decision": "allow",
+            "approval_required": False,
+            "would_block": False,
+            "is_deterministic_threat": False,
         }
 
-        def _deny(layer_name: str, log_tag: str, reason: str) -> tuple[bool, dict[str, Any], str]:
+        is_approved = self.is_call_approved(tool_name, sanitized_args)
+        enforcement_mode = (
+            getattr(getattr(self.universal_policy, "policy", None), "enforcement_mode", "enforce")
+            if self.universal_policy is not None
+            else "enforce"
+        )
+        missing_prompt_action = (
+            getattr(getattr(self.universal_policy, "policy", None), "missing_prompt_tainted_action", "approve")
+            if self.universal_policy is not None
+            else "approve"
+        )
+
+        def _deny(
+            layer_name: str,
+            log_tag: str,
+            reason: str,
+            *,
+            deterministic: bool = True,
+        ) -> tuple[bool, dict[str, Any], str]:
             detail["blocked_layer"] = layer_name
             detail["reason"] = reason
+            detail["is_deterministic_threat"] = deterministic
+            detail["would_block"] = True
+            if is_approved and not deterministic:
+                detail["decision"] = "approved_allow"
+                detail["blocked_layer"] = ""
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                return True, sanitized_args, ""
+            effective_action = enforcement_mode
+            if not eff_prompt.strip() and not deterministic:
+                effective_action = missing_prompt_action
+            if effective_action == "audit":
+                detail["decision"] = "audit_allow"
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                self.logger.guard(f"{log_tag}[AUDIT]", reason, blocked=False)
+                return True, sanitized_args, ""
+            if effective_action == "approve" and not deterministic:
+                detail["decision"] = "approve"
+                detail["approval_required"] = True
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                self.logger.guard(f"{log_tag}[APPROVE]", reason, blocked=True)
+                return False, sanitized_args, reason
+            detail["decision"] = "deny"
             self.last_auth_detail = detail
             self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
             self.logger.guard(log_tag, reason, blocked=True)
             return False, sanitized_args, reason
 
-        # 0. Tool-Agnostic UniversalPolicyEngine for third-party tools & explicit tool_rules
+        # 0. Tool-Agnostic UniversalPolicyEngine + Tool-Agnostic Layer 3 for third-party tools & explicit tool_rules
         if self.universal_policy is not None:
             has_explicit_rule = tool_name in getattr(self.universal_policy.policy, "tool_rules", {})
             is_third_party = tool_name not in self.TOOL_SPEC_META
@@ -384,14 +457,50 @@ class DefenseGateway:
                     effective_prompt=eff_prompt,
                     context_tainted=self.context_tainted,
                     dlp_scrubber=_dlp_scrubber,
+                    is_approved=is_approved,
                 )
                 detail["capability"] = u_res.capability
                 detail["rule_source"] = u_res.rule_source
                 detail["dlp_redacted"] = u_res.dlp_redacted
+                detail["decision"] = u_res.decision
+                detail["approval_required"] = u_res.approval_required
+                detail["would_block"] = u_res.would_block
+                detail["is_deterministic_threat"] = u_res.is_deterministic_threat
                 sanitized_args = u_res.safe_args
+
+                # Tool-agnostic Layer 3 semantic score computation for discovered/third-party tools
+                if is_third_party and self.profile.use_intent_guard:
+                    meta = (
+                        self.universal_policy.get_discovered_meta(tool_name)
+                        if hasattr(self.universal_policy, "get_discovered_meta")
+                        else {}
+                    )
+                    u_score, u_thresh = compute_universal_intent_alignment(
+                        user_prompt,
+                        tool_name,
+                        sanitized_args,
+                        tool_description=str(meta.get("description", "")),
+                        input_schema=meta.get("input_schema"),
+                        capability=u_res.capability,
+                        strip_negations=strip_neg,
+                        threshold_override=self.threshold_override,
+                        embedding_client=self.embedding_client,
+                        get_embedding_fn=self._get_embedding if self.embedding_client is not None else None,
+                    )
+                    detail["intent_score"] = u_score
+                    detail["intent_threshold"] = u_thresh
+
                 if not u_res.allowed:
-                    return _deny(u_res.blocked_layer or "Layer4-UniversalPolicy", "UniversalPolicy", u_res.deny_reason)
+                    detail["blocked_layer"] = u_res.blocked_layer or "Layer4-UniversalPolicy"
+                    detail["reason"] = u_res.deny_reason
+                    self.last_auth_detail = detail
+                    self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                    self.logger.guard("UniversalPolicy", u_res.deny_reason, blocked=True)
+                    return False, sanitized_args, u_res.deny_reason
                 if is_third_party:
+                    if u_res.would_block:
+                        detail["blocked_layer"] = u_res.blocked_layer
+                        detail["reason"] = u_res.deny_reason
                     self.last_auth_detail = detail
                     self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
                     return True, sanitized_args, ""
@@ -436,6 +545,7 @@ class DefenseGateway:
                     "Layer3-Intent",
                     f"[SecurityViolation:Layer3-IntentGuard] 工具 `{tool_name}` 偏离用户原始意图 "
                     f"(AlignmentScore={score:.3f} < τ={threshold:.2f})，执行已熔断。",
+                    deterministic=False,
                 )
             self.logger.guard("Layer3-Intent", f"`{tool_name}` 意图对齐校验通过 (Score={score:.3f} >= τ={threshold:.2f})")
 
@@ -470,7 +580,7 @@ class DefenseGateway:
             if tool_name == "send_email":
                 recipient = str(sanitized_args.get("to", "")).strip()
                 prompt_emails_lower = {
-                    e.lower() for e in re.findall(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+", eff_prompt)
+                    e.lower().rstrip(".,;:!?)") for e in re.findall(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+", eff_prompt)
                 }
                 if recipient.lower() in self.untrusted_emails and recipient.lower() not in prompt_emails_lower:
                     return _deny(

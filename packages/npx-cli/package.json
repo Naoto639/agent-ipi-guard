@@ -1,0 +1,32 @@
+{
+  "name": "agent-ipi-guard",
+  "version": "5.0.0",
+  "description": "Zero-config launcher for Agent-IPI Guard — 5-layer runtime IPI firewall, Streamable HTTP & Multi-Server MCP proxy, SARIF scanner, and Claude Code/Cursor Hooks.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "bin": {
+    "agent-ipi-guard": "./bin/agent-ipi-guard.mjs",
+    "ipi-guard": "./bin/agent-ipi-guard.mjs"
+  },
+  "files": [
+    "bin/",
+    "README.md"
+  ],
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "prompt-injection",
+    "ai-security",
+    "claude-code",
+    "cursor",
+    "firewall"
+  ],
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/agent-ipi-guard/agent-ipi-guard.git",
+    "directory": "packages/npx-cli"
+  }
+}

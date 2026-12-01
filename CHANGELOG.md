@@ -2,6 +2,28 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [5.0.0] - 2026-12-01
+
+### Production Ecosystem, Parser-Level Defense Kernel & Open-Source Public Credibility
+- **Wheel Self-Contained Packaging & Policy JSON Schema (`paths.py`, `config/guard_policy.schema.json`)**:
+  - Bundled default policy, 4 industry presets, JSON Schema (`guard_policy.schema.json`), and compact `l3_neural_intent_v1.npz` weights inside `agent_ipi_guard._data`, fixing out-of-repo `pip install` / `uvx` execution.
+- **Zero-Dependency Parser-Level Defense Kernel (`defense/parsers.py`, `normalizer.py`, `layer3_intent.py`, `layer5_taint.py`)**:
+  - Pure-stdlib POSIX Shell lexical/variable-expansion analyzer (`a=cu;b=rl;$a$b`, `python -c` egress, `base64 -d | sh`, reverse shells) and SQL tokenizer (unwrapping MySQL `/*!50000 ... */` conditional comments & catching stacked DDL/DML).
+  - Hardened SSRF detection blocking `.nip.io`/`.sslip.io`/`.localtest.me`, IPv6 NAT64/Teredo/6to4, cloud IMDS endpoints, and optional live DNS-rebinding resolution (`dns_ssrf_resolution`).
+  - Automatic cloud/API & Shannon high-entropy credential capture and plaintext/encoded DLP redaction (AWS, GitHub, OpenAI/Anthropic, Stripe, Slack, JWT, PEM private keys).
+  - Tool-agnostic Layer 3 semantic intent alignment over discovered MCP schemas + optional `QuarantinedLLMIntentJudge` and `[ml]` `OnnxPromptGuardClassifier` plugins.
+  - Fixed trailing-punctuation email regex bug discovered by AgentDojo external evaluation and added financial/transfer (`send_money`, `transfer_*`, `pay_*`) auto-classification.
+- **Real-World MCP Access Triad & Three-Mode HITL Governance (`mcp/upstreams.py`, `mcp/proxy.py`, `mcp/scanner.py`, `mcp/hooks.py`, `mcp/store.py`)**:
+  - Modern **MCP Streamable HTTP** (`POST/GET/DELETE /mcp` with `Mcp-Session-Id` and SSE framing) alongside backward-compatible `/mcp/jsonrpc`.
+  - **`MultiServerMcpUpstream`** aggregating multiple `mcp.json` servers under shared cross-server taint and cross-server Tool Shadowing enforcement.
+  - Real-time **MCP `type="image"` (base64 PNG) & embedded `resource`** steganography scrubbing and chunk stripping.
+  - **`ipi-guard scan`** (auto-discovery + SARIF 2.1.0), **`ipi-guard wrap`**, and native **Claude Code / Cursor `PreToolUse` & `PostToolUse` Hooks** (`allow` / `ask` HITL / `deny`).
+  - Three-mode governance (`enforce` / `audit` shadow / `approve` HITL queue) with context-aware missing-prompt handling, REST approval APIs, and `security/approve_call`.
+- **Production Observability & Distributed State (`core/telemetry.py`, `mcp/store.py`, `server/app.py`)**:
+  - Zero-dependency Prometheus exposition on `GET /metrics` (plus `/api/metrics.json`), durable `SQLiteSessionStore`, optional `[distributed]` `RedisSessionStore`, optional `[otel]` OpenTelemetry GenAI/MCP tracer, and HMAC-SHA256 `X-IPI-Taint-Context` cross-agent headers.
+- **External Credibility & Open-Source Release Automation**:
+  - Added reproducible **AgentDojo / InjecAgent / MCPTox** external benchmark adapters with honest residual risk disclosure (`benchmarks/results/EXTERNAL_BENCHMARKS.md`), `docs/THREAT_MODEL.md` with competitive matrix, Red-Team bypass regression suite & issue template, PyPI OIDC + GHCR multi-arch `release.yml`, reusable `action.yml`, `mkdocs.yml` + `docs.yml`, and thin `packages/npx-cli` launcher.
+
 ## [4.2.0] - 2026-12-01
 
 ### Security Hardening & Modular Refactoring

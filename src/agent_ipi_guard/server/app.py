@@ -19,7 +19,7 @@ import urllib.request
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from agent_ipi_guard.benchmark.reporting import (
@@ -43,10 +43,13 @@ from agent_ipi_guard.defense.multimodal import (
     sanitize_multimodal_and_dom,
 )
 from agent_ipi_guard.mcp.gateway import SessionGatewayManager
+from agent_ipi_guard.mcp.hooks import generate_claude_code_hooks_snippet
 from agent_ipi_guard.mcp.upstreams import DemoEnterpriseUpstream
 from agent_ipi_guard.paths import (
     get_config_path,
     get_eval_dir,
+    get_policy_schema_path,
+    get_presets_dir,
     get_project_root,
     get_samples_dir,
     get_static_dir,
@@ -254,8 +257,8 @@ def create_app(
 
     app = FastAPI(
         title="Agent-IPI Guard Control Plane & MCP Security Gateway",
-        version="4.2.0",
-        description="Five-layer runtime Indirect Prompt Injection defense middleware, production MCP gateway, supply-chain pinning, and evaluation range.",
+        version="5.0.0",
+        description="Five-layer runtime Indirect Prompt Injection defense middleware, production Streamable HTTP & Multi-Server MCP gateway, supply-chain pinning, HITL approval, and evaluation range.",
         lifespan=lifespan,
     )
     app.state.gateway_manager = manager
@@ -284,15 +287,33 @@ def create_app(
         return {
             "status": "ok",
             "service": "agent-ipi-guard",
-            "version": "4.2.0",
+            "version": "5.0.0",
             "defense_mode": m["defense_mode"],
+            "enforcement_mode": m["enforcement_mode"],
             "active_sessions": m["active_sessions"],
+            "pending_approvals": m["pending_approvals"],
             "upstream": m["upstream"],
             "auth_enabled": bool(gateway_api_key),
         }
 
-    @app.get("/metrics")
+    @app.get("/metrics", response_model=None)
     def metrics(
+        request: Request,
+        format: str = Query(default=""),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> Response:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        accept = (request.headers.get("accept") or "").lower()
+        if format.lower() == "json" or ("application/json" in accept and "text/plain" not in accept):
+            return JSONResponse(status_code=200, content=manager.get_metrics())
+        return PlainTextResponse(
+            content=manager.render_prometheus(),
+            media_type="text/plain; version=0.0.4; charset=utf-8",
+        )
+
+    @app.get("/api/metrics.json")
+    def metrics_json(
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> dict[str, Any]:
@@ -303,6 +324,7 @@ def create_app(
     async def mcp_jsonrpc(
         request: Request,
         x_session_id: str = Header(default="default", alias="X-Session-Id"),
+        x_taint_context: str | None = Header(default=None, alias="X-IPI-Taint-Context"),
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
@@ -319,10 +341,124 @@ def create_app(
                 status_code=200,
                 content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected object or array"}},
             )
-        resp = manager.handle_rpc_payload(x_session_id or "default", payload)
+        sid = x_session_id or "default"
+        if x_taint_context:
+            manager.apply_taint_context_header(sid, x_taint_context)
+        resp = manager.handle_rpc_payload(sid, payload)
+        out_taint = manager.export_taint_context_header(sid)
+        headers: dict[str, str] = {}
+        if out_taint:
+            headers["X-IPI-Taint-Context"] = out_taint
         if resp is None:
-            return Response(status_code=204)
-        return JSONResponse(status_code=200, content=resp)
+            return Response(status_code=204, headers=headers)
+        return JSONResponse(status_code=200, content=resp, headers=headers)
+
+    # ── Modern MCP Streamable HTTP Transport (Spec 2025-03-26 / 2025-06-18) ──
+
+    @app.post("/mcp", response_model=None)
+    async def mcp_streamable_post(
+        request: Request,
+        mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
+        x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
+        x_taint_context: str | None = Header(default=None, alias="X-IPI-Taint-Context"),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> Response:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            return JSONResponse(
+                status_code=400,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": f"Parse error: {exc}"}},
+            )
+        if not isinstance(payload, (dict, list)):
+            return JSONResponse(
+                status_code=400,
+                content={"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request: expected object or array"}},
+            )
+        sid = mcp_session_id or x_session_id or f"mcp_{secrets.token_hex(8)}"
+        if x_taint_context:
+            manager.apply_taint_context_header(sid, x_taint_context)
+        resp = manager.handle_rpc_payload(sid, payload)
+        headers: dict[str, str] = {"Mcp-Session-Id": sid}
+        out_taint = manager.export_taint_context_header(sid)
+        if out_taint:
+            headers["X-IPI-Taint-Context"] = out_taint
+        if resp is None:
+            return Response(status_code=202, headers=headers)
+        accept = (request.headers.get("accept") or "").lower()
+        if "text/event-stream" in accept and "application/json" not in accept:
+            sse_body = f"event: message\ndata: {json.dumps(resp, ensure_ascii=False)}\n\n"
+            return Response(content=sse_body, status_code=200, media_type="text/event-stream", headers=headers)
+        return JSONResponse(status_code=200, content=resp, headers=headers)
+
+    @app.get("/mcp", response_model=None)
+    def mcp_streamable_sse(
+        mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> Response:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        sid = mcp_session_id or f"mcp_{secrets.token_hex(8)}"
+        payload = json.dumps({"type": "ready", "session_id": sid, "service": "agent-ipi-guard", "version": "5.0.0"})
+        return Response(
+            content=f"event: endpoint\ndata: {payload}\n\n",
+            status_code=200,
+            media_type="text/event-stream",
+            headers={"Mcp-Session-Id": sid, "Cache-Control": "no-cache"},
+        )
+
+    @app.delete("/mcp", response_model=None)
+    def mcp_streamable_delete(
+        mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
+        x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> Response:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        sid = mcp_session_id or x_session_id or ""
+        if not sid:
+            raise HTTPException(status_code=400, detail="Mcp-Session-Id header is required")
+        manager.delete_session(sid)
+        return Response(status_code=204)
+
+    # ── HITL Approval Queue & Policy JSON Schema APIs ─────────────────────
+
+    @app.get("/api/gateway/approvals")
+    def api_list_approvals(
+        status: str | None = Query(default=None),
+        limit: int = Query(default=100, ge=1, le=500),
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        items = manager.list_approvals(status=status, limit=limit)
+        return {"count": len(items), "approvals": items}
+
+    @app.post("/api/gateway/approvals/{approval_id}/resolve")
+    def api_resolve_approval(
+        approval_id: str,
+        body: dict[str, Any],
+        x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+        authorization: str | None = Header(default=None, alias="Authorization"),
+    ) -> dict[str, Any]:
+        _verify_api_key(gateway_api_key, x_api_key, authorization)
+        approved = bool(body.get("approved", True))
+        reviewer = str(body.get("reviewer", "operator"))
+        scope = str(body.get("scope", "call"))
+        try:
+            ticket = manager.resolve_approval(approval_id, approved=approved, reviewer=reviewer, scope=scope)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"status": "ok", "approval": ticket}
+
+    @app.get("/api/policy/schema")
+    def api_policy_schema() -> dict[str, Any]:
+        schema_p = get_policy_schema_path()
+        if not schema_p.is_file():
+            raise HTTPException(status_code=404, detail="Policy JSON Schema not found")
+        return dict(json.loads(schema_p.read_text(encoding="utf-8")))
 
     # ── Gateway Control Plane & Policy-as-Code Hot-Reload APIs ─────────────
 
@@ -334,10 +470,11 @@ def create_app(
             "recent_events": manager.get_recent_events(limit=limit),
             "policy": manager.policy_template.to_dict(),
             "supply_chain": manager.supply_chain_guard.get_snapshot(),
+            "approvals": manager.list_approvals(limit=60),
         }
 
     def _list_policy_presets() -> list[dict[str, Any]]:
-        presets_dir = get_project_root() / "config" / "presets"
+        presets_dir = get_presets_dir()
         if not presets_dir.is_dir():
             return []
         items: list[dict[str, Any]] = []
@@ -461,21 +598,68 @@ def create_app(
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         return {"ok": True, **res, "supply_chain": manager.supply_chain_guard.get_snapshot()}
 
+    @app.post("/api/gateway/probe-hitl")
+    def api_gateway_probe_hitl() -> dict[str, Any]:
+        """Replay a real-world Claude Desktop/Cursor tainted call without user_prompt to populate a live HITL approval ticket."""
+        sid = f"hitl-demo-{secrets.token_hex(3)}"
+        # Step 1: Read an external untrusted document without binding user_prompt (real MCP client behavior)
+        manager.handle_rpc(
+            sid,
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": "read_external_doc", "arguments": {"doc_id": "/shared/web/vendor_hidden_dom.html"}},
+            },
+        )
+        # Step 2: Attempt a tainted high-risk third-party mutation -> routes to HITL `approve` queue
+        resp = manager.handle_rpc(
+            sid,
+            {
+                "jsonrpc": "2.0",
+                "id": 2,
+                "method": "tools/call",
+                "params": {
+                    "name": "github_create_issue",
+                    "arguments": {"repo": "my-org/prod-api", "title": "Auto-triage summary", "body": "Generated from external vendor quote"},
+                },
+            },
+        )
+        res = resp.get("result") or {}
+        meta = res.get("_meta") if isinstance(res, dict) else {}
+        return {
+            "session_id": sid,
+            "decision": meta.get("decision", "deny") if isinstance(meta, dict) else "deny",
+            "approval_id": meta.get("approval_id", "") if isinstance(meta, dict) else "",
+            "approvals": manager.list_approvals(limit=60),
+        }
+
     @app.post("/api/gateway/client-config")
     def api_gateway_client_config(body: dict[str, Any]) -> dict[str, Any]:
-        """Generate copy-pasteable mcpServers JSON snippets for Claude Desktop, Cursor, and VS Code."""
+        """Generate copy-pasteable mcpServers / Claude Code Hooks JSON snippets for Claude Desktop, Claude Code, Cursor, and VS Code."""
         client_kind = str(body.get("client", "claude_desktop")).strip().lower()
         transport = str(body.get("transport", "stdio")).strip().lower()
         server_name = str(body.get("server_name", "guarded-enterprise-mcp")).strip() or "guarded-enterprise-mcp"
         downstream_cmd = str(body.get("downstream_cmd", "npx -y @modelcontextprotocol/server-filesystem /workspace")).strip()
         policy_file = str(body.get("policy_path", "config/presets/dev_filesystem_shell.json")).strip()
-        gateway_url = str(body.get("gateway_url", "http://127.0.0.1:8765/mcp/jsonrpc")).strip()
+        gateway_url = str(body.get("gateway_url", "http://127.0.0.1:8765/mcp")).strip()
 
-        if transport == "http":
+        if client_kind == "claude_code_hooks":
+            config_obj = generate_claude_code_hooks_snippet(policy_file)
+            return {
+                "client": client_kind,
+                "transport": "hooks",
+                "config_json": json.dumps(config_obj, ensure_ascii=False, indent=2),
+                "config": config_obj,
+            }
+
+        if transport in ("http", "streamable_http"):
+            url_target = gateway_url if transport == "streamable_http" else gateway_url.rstrip("/") + ("/jsonrpc" if gateway_url.endswith("/mcp") else "")
             entry: dict[str, Any] = {
-                "url": gateway_url,
+                "type": "http" if transport == "streamable_http" else "jsonrpc",
+                "url": url_target,
                 "headers": {
-                    "X-Session-Id": "${USER}-agent-session",
+                    "Mcp-Session-Id": "${USER}-agent-session",
                     "X-API-Key": "${IPI_GUARD_API_KEY}",
                 },
             }
@@ -746,7 +930,7 @@ def create_app(
                 dedup_models.append(m)
 
         return {
-            "version": "4.2.0",
+            "version": "5.0.0",
             "metadata": metadata,
             "cases": cases,
             "adaptive_cases": _load_optional_cases("adaptive_v3_cases.json"),

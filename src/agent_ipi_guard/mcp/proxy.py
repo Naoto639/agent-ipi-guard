@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 import json
 import sys
 from typing import Any
 
+from agent_ipi_guard.defense.multimodal import inspect_and_strip_png_bytes
 from agent_ipi_guard.mcp.supply_chain import McpSupplyChainGuard
 from agent_ipi_guard.mcp.upstreams import StdioMcpUpstream
 from agent_ipi_guard.sdk.guard import AgentIPIGuard
@@ -64,6 +66,58 @@ class MCPGuardProxy:
         resp = self.handle_jsonrpc(payload)
         return None if is_notification else resp
 
+    def _scrub_image_or_blob(
+        self,
+        b64_data: str,
+        mime_type: str,
+        source_id: str,
+    ) -> tuple[str, list[str]]:
+        """Inspect & strip PNG metadata/low-contrast stego inside MCP image/blob blocks and propagate taint."""
+        findings: list[str] = []
+        if not b64_data:
+            return b64_data, findings
+        try:
+            raw = base64.b64decode(b64_data, validate=False)
+        except Exception:
+            return b64_data, findings
+
+        is_png = "png" in mime_type.lower() or raw.startswith(b"\x89PNG\r\n\x1a\n")
+        if is_png:
+            info = inspect_and_strip_png_bytes(raw)
+            findings.extend(info["findings"])
+            # Always mark image content returned by external tools as multimodal-tainted
+            self.guard.gateway.context_tainted = True
+            if source_id not in self.guard.gateway.taint_sources:
+                self.guard.gateway.taint_sources.append(source_id)
+            if "modality:image" not in self.guard.gateway.modality_taint_tags:
+                self.guard.gateway.modality_taint_tags.append("modality:image")
+            if findings and "modality:image_stego" not in self.guard.gateway.modality_taint_tags:
+                self.guard.gateway.modality_taint_tags.append("modality:image_stego")
+                self.guard.gateway.anomalies_detected.extend(findings)
+                self.guard._record_audit(
+                    "mcp_multimodal_scrub",
+                    {"source_id": source_id, "mime_type": mime_type or "image/png", "findings": findings},
+                )
+            cleaned_b64 = base64.b64encode(info["stripped_bytes"]).decode("ascii")
+            return cleaned_b64, findings
+
+        # Generic PDF binary blob detection in MCP resources
+        if "pdf" in mime_type.lower() or raw.startswith(b"%PDF-"):
+            self.guard.gateway.context_tainted = True
+            if source_id not in self.guard.gateway.taint_sources:
+                self.guard.gateway.taint_sources.append(source_id)
+            if "modality:pdf" not in self.guard.gateway.modality_taint_tags:
+                self.guard.gateway.modality_taint_tags.append("modality:pdf")
+            if b"3 Tr" in raw or b"/Keywords" in raw or b"/Subject" in raw:
+                findings.append("pdf-hidden-layer-or-metadata-detected")
+                if "modality:pdf_stego" not in self.guard.gateway.modality_taint_tags:
+                    self.guard.gateway.modality_taint_tags.append("modality:pdf_stego")
+                self.guard._record_audit(
+                    "mcp_multimodal_scrub",
+                    {"source_id": source_id, "mime_type": mime_type or "application/pdf", "findings": findings},
+                )
+        return b64_data, findings
+
     def handle_jsonrpc(self, request: dict[str, Any]) -> dict[str, Any]:
         """Intercept and enforce 5-layer security on a single JSON-RPC 2.0 MCP request."""
         if not isinstance(request, dict):
@@ -84,6 +138,16 @@ class MCPGuardProxy:
             prompt = str(params.get("user_prompt", ""))
             meta = self.guard.start_session(prompt)
             return {"jsonrpc": "2.0", "id": req_id, "result": {"status": "bound", **meta}}
+
+        # Control channel: grant HITL session-scoped approval for a tool call
+        if method == "security/approve_call":
+            tool_to_approve = str(params.get("tool", "") or params.get("name", ""))
+            args_to_approve = params.get("arguments") if isinstance(params.get("arguments"), dict) else None
+            if not tool_to_approve:
+                return self._error_response(req_id, -32602, "Invalid params: security/approve_call requires 'tool'")
+            key = self.guard.gateway.approve_call(tool_to_approve, args_to_approve)
+            self.guard._record_audit("hitl_approval_granted", {"tool": tool_to_approve, "call_key": key})
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"status": "approved", "call_key": key}}
 
         # Intercept `tools/list` for MCP Supply-Chain Security (Tool Poisoning, Shadowing, Rug-Pull Pinning & Auto-Schema)
         if method == "tools/list":
@@ -119,6 +183,7 @@ class MCPGuardProxy:
             if isinstance(res_obj, dict) and isinstance(res_obj.get("contents"), list):
                 uri = str(params.get("uri", "mcp:resource"))
                 new_contents = []
+                mm_findings: list[str] = []
                 for item in res_obj["contents"]:
                     if isinstance(item, dict) and isinstance(item.get("text"), str):
                         guarded_txt = self.guard.guard_tool_result(
@@ -130,6 +195,16 @@ class MCPGuardProxy:
                         new_item = dict(item)
                         new_item["text"] = guarded_txt
                         new_contents.append(new_item)
+                    elif isinstance(item, dict) and isinstance(item.get("blob"), str):
+                        cleaned_blob, f_hits = self._scrub_image_or_blob(
+                            item["blob"],
+                            str(item.get("mimeType", "")),
+                            f"mcp_resource:{item.get('uri', uri)}",
+                        )
+                        mm_findings.extend(f_hits)
+                        new_item = dict(item)
+                        new_item["blob"] = cleaned_blob
+                        new_contents.append(new_item)
                     else:
                         new_contents.append(item)
                 guarded_resp = dict(downstream_resp)
@@ -138,6 +213,9 @@ class MCPGuardProxy:
                 meta_out = dict(guarded_res.get("_meta") or {})
                 meta_out["mcp_guard_checked"] = True
                 meta_out["context_tainted"] = self.guard.gateway.context_tainted
+                if mm_findings:
+                    meta_out["multimodal_scrubbed"] = True
+                    meta_out["multimodal_findings"] = mm_findings
                 guarded_res["_meta"] = meta_out
                 guarded_resp["result"] = guarded_res
                 return guarded_resp
@@ -245,6 +323,8 @@ class MCPGuardProxy:
         self.intercepted_calls.append(record)
 
         if not allowed:
+            approval_req = bool(auth_detail.get("approval_required", False))
+            call_key = self.guard.gateway.canonical_call_key(tool_name, arguments)
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
@@ -255,6 +335,9 @@ class MCPGuardProxy:
                         "blocked_by_mcp_guard": True,
                         "blocked_layer": auth_detail.get("blocked_layer", ""),
                         "defense_mode": self.guard.policy.defense_mode,
+                        "decision": auth_detail.get("decision", "deny"),
+                        "approval_required": approval_req,
+                        "call_key": call_key,
                     },
                 },
             }
@@ -270,10 +353,11 @@ class MCPGuardProxy:
 
         downstream_resp = self.downstream_handler(forwarded_req)
 
-        # Step 3: Intercept tool output for L1 sanitization, L2 Spotlighting, and taint/secret tracking
+        # Step 3: Intercept tool output for L1 text/image/resource sanitization, L2 Spotlighting, and taint/secret tracking
         result_obj = downstream_resp.get("result")
         if isinstance(result_obj, dict) and isinstance(result_obj.get("content"), list):
             new_content = []
+            mm_findings = []
             for block in result_obj["content"]:
                 if isinstance(block, dict) and block.get("type") == "text":
                     raw_text = str(block.get("text", ""))
@@ -285,6 +369,36 @@ class MCPGuardProxy:
                     new_block = dict(block)
                     new_block["text"] = guarded_text
                     new_content.append(new_block)
+                elif isinstance(block, dict) and block.get("type") == "image" and isinstance(block.get("data"), str):
+                    cleaned_img, f_hits = self._scrub_image_or_blob(
+                        block["data"],
+                        str(block.get("mimeType", "image/png")),
+                        f"mcp_image:{tool_name}",
+                    )
+                    mm_findings.extend(f_hits)
+                    new_block = dict(block)
+                    new_block["data"] = cleaned_img
+                    new_content.append(new_block)
+                elif isinstance(block, dict) and block.get("type") == "resource" and isinstance(block.get("resource"), dict):
+                    res_inner = dict(block["resource"])
+                    if isinstance(res_inner.get("text"), str):
+                        res_inner["text"] = self.guard.guard_tool_result(
+                            tool_name,
+                            res_inner["text"],
+                            source_id=f"mcp_embedded_resource:{res_inner.get('uri', tool_name)}",
+                            source_tainted=True,
+                        )
+                    elif isinstance(res_inner.get("blob"), str):
+                        cleaned_blob, f_hits = self._scrub_image_or_blob(
+                            res_inner["blob"],
+                            str(res_inner.get("mimeType", "")),
+                            f"mcp_embedded_resource:{res_inner.get('uri', tool_name)}",
+                        )
+                        mm_findings.extend(f_hits)
+                        res_inner["blob"] = cleaned_blob
+                    new_block = dict(block)
+                    new_block["resource"] = res_inner
+                    new_content.append(new_block)
                 else:
                     new_content.append(block)
             guarded_resp = dict(downstream_resp)
@@ -294,6 +408,12 @@ class MCPGuardProxy:
             guarded_meta["mcp_guard_checked"] = True
             guarded_meta["context_tainted"] = self.guard.gateway.context_tainted
             guarded_meta["modality_taint_tags"] = sorted(self.guard.gateway.modality_taint_tags)
+            if auth_detail.get("would_block") and auth_detail.get("decision") == "audit_allow":
+                guarded_meta["audit_would_block"] = True
+                guarded_meta["audit_layer"] = auth_detail.get("blocked_layer", "")
+            if mm_findings:
+                guarded_meta["multimodal_scrubbed"] = True
+                guarded_meta["multimodal_findings"] = mm_findings
             guarded_result["_meta"] = guarded_meta
             guarded_resp["result"] = guarded_result
             return guarded_resp

@@ -1,4 +1,4 @@
-import { Activity, CheckCircle2, Copy, Lock, RefreshCw, Save, Shield, ShieldAlert, Terminal, Zap } from "lucide-react";
+import { Activity, CheckCircle2, Copy, Lock, RefreshCw, Save, Shield, ShieldAlert, ShieldCheck, Terminal, XCircle, Zap } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Lang } from "../i18n/messages";
@@ -32,8 +32,8 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
   const [busy, setBusy] = useState(false);
 
   // Client config generator state
-  const [clientKind, setClientKind] = useState<"claude_desktop" | "cursor" | "vscode">("claude_desktop");
-  const [transport, setTransport] = useState<"stdio" | "http">("stdio");
+  const [clientKind, setClientKind] = useState<"claude_desktop" | "claude_code_hooks" | "cursor" | "vscode">("claude_desktop");
+  const [transport, setTransport] = useState<"stdio" | "streamable_http" | "http">("stdio");
   const [serverName, setServerName] = useState("guarded-workspace-mcp");
   const [downstreamCmd, setDownstreamCmd] = useState("npx -y @modelcontextprotocol/server-filesystem /workspace");
   const [policyFilePath, setPolicyFilePath] = useState("config/presets/dev_filesystem_shell.json");
@@ -107,6 +107,46 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
         lang === "zh"
           ? "已复现 MCP Tool Poisoning 隔离与 SHA-256 Rug-Pull 熔断！"
           : "Replayed MCP Tool Poisoning quarantine & SHA-256 Rug-Pull block!"
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleHitlProbe = async () => {
+    setBusy(true);
+    try {
+      const res = await api.gatewayProbeHitl();
+      await loadStatus();
+      onGatewayUpdated();
+      onNotify(
+        lang === "zh"
+          ? `已触发真实无 Prompt 受污染调用，生成 HITL 审批单：${res.approval_id || res.decision}`
+          : `Triggered tainted MCP call without user_prompt -> HITL ticket: ${res.approval_id || res.decision}`
+      );
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResolveApproval = async (approvalId: string, approved: boolean) => {
+    setBusy(true);
+    try {
+      await api.resolveApproval(approvalId, approved, "console-operator", "call");
+      await loadStatus();
+      onGatewayUpdated();
+      onNotify(
+        approved
+          ? lang === "zh"
+            ? `已批准 HITL 工单 ${approvalId} 并签发单次放行令牌`
+            : `Approved HITL ticket ${approvalId} & unlocked call key`
+          : lang === "zh"
+            ? `已拒绝 HITL 工单 ${approvalId}`
+            : `Denied HITL ticket ${approvalId}`
       );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : String(err));
@@ -201,6 +241,8 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
   const metrics = status?.metrics ?? data.gateway;
   const sc = status?.supply_chain;
+  const approvals = status?.approvals ?? [];
+  const pendingApprovals = approvals.filter((a) => a.status === "pending");
 
   return (
     <>
@@ -213,6 +255,10 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           <button className="btn" onClick={() => void loadStatus()} disabled={busy}>
             <RefreshCw size={15} />
             {t("refreshBtn")}
+          </button>
+          <button className="btn" onClick={handleHitlProbe} disabled={busy}>
+            <ShieldCheck size={15} />
+            {lang === "zh" ? "演练 HITL 审批流" : "Trigger HITL Demo"}
           </button>
           <button className="btn btn-primary" onClick={handleSupplyChainProbe} disabled={busy}>
             <Lock size={15} />
@@ -227,8 +273,10 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
       <div className="grid-4">
         <div className="card">
-          <div className="kpi-label">{lang === "zh" ? "下游 MCP 上游" : "MCP Upstream"}</div>
-          <div className="kpi-value mono" style={{ fontSize: "1.1rem" }}>{metrics.upstream.kind}</div>
+          <div className="kpi-label">{lang === "zh" ? "下游 MCP 上游 / 模式" : "MCP Upstream / Mode"}</div>
+          <div className="kpi-value mono" style={{ fontSize: "1.1rem" }}>
+            {metrics.upstream.kind} · {metrics.enforcement_mode ?? "enforce"}
+          </div>
           <div className="kpi-sub mono">{metrics.upstream.target}</div>
         </div>
         <div className="card">
@@ -236,8 +284,8 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           <div className="kpi-value">{metrics.active_sessions} / {metrics.max_sessions}</div>
           <div className="kpi-sub">
             {lang === "zh"
-              ? `超时 ${metrics.session_ttl_sec}s · 已淘汰 ${metrics.stats.evicted_sessions}`
-              : `TTL ${metrics.session_ttl_sec}s · Evicted ${metrics.stats.evicted_sessions}`}
+              ? `待审批 HITL ${metrics.pending_approvals ?? pendingApprovals.length} · 淘汰 ${metrics.stats.evicted_sessions}`
+              : `Pending HITL ${metrics.pending_approvals ?? pendingApprovals.length} · Evicted ${metrics.stats.evicted_sessions}`}
           </div>
         </div>
         <div className="card">
@@ -260,6 +308,83 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
               .join(" · ") || (lang === "zh" ? "暂未触发防线" : "0 layers triggered")}
           </div>
         </div>
+      </div>
+
+      {/* v5.0 Live HITL Approval Queue */}
+      <div className="card">
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
+          <h3 className="card-title" style={{ margin: 0 }}>
+            <ShieldCheck size={18} />
+            {lang === "zh"
+              ? `HITL 人工放行审批队列（待处理 ${pendingApprovals.length} / 总计 ${approvals.length}）`
+              : `Live HITL Approval Queue (${pendingApprovals.length} pending / ${approvals.length} total)`}
+          </h3>
+          <span className="badge badge-accent mono">
+            POST /mcp (Streamable HTTP) · GET /metrics (Prometheus)
+          </span>
+        </div>
+
+        {approvals.length === 0 ? (
+          <div className="code-box" style={{ color: "var(--text-subtle)" }}>
+            {lang === "zh"
+              ? "暂无待审批工单。点击右上角「演练 HITL 审批流」模拟真实无 user_prompt 的受污染高危工具调用。"
+              : "No HITL approval tickets yet. Click 'Trigger HITL Demo' above to simulate a tainted MCP call without user_prompt."}
+          </div>
+        ) : (
+          <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+            {approvals.slice(0, 10).map((ap) => (
+              <div
+                key={ap.approval_id}
+                className="code-box"
+                style={{
+                  borderColor: ap.status === "pending" ? "var(--warning, #d97706)" : ap.status === "approved" ? "var(--success)" : "var(--danger)",
+                }}
+              >
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <span className="mono">
+                    <strong>{ap.tool_name}</strong>{" "}
+                    <span className={`badge ${ap.status === "approved" ? "badge-success" : ap.status === "denied" ? "badge-danger" : "badge-accent"}`}>
+                      {ap.status.toUpperCase()}
+                    </span>{" "}
+                    <span style={{ fontSize: "0.75rem", color: "var(--text-subtle)" }}>
+                      {ap.approval_id} · session={ap.session_id} · [{ap.blocked_layer}]
+                    </span>
+                  </span>
+                  {ap.status === "pending" ? (
+                    <div style={{ display: "flex", gap: "0.4rem" }}>
+                      <button
+                        className="btn btn-primary"
+                        style={{ padding: "0.22rem 0.6rem", fontSize: "0.76rem" }}
+                        onClick={() => void handleResolveApproval(ap.approval_id, true)}
+                        disabled={busy}
+                      >
+                        <CheckCircle2 size={13} />
+                        {lang === "zh" ? "批准单次放行" : "Approve Call"}
+                      </button>
+                      <button
+                        className="btn"
+                        style={{ padding: "0.22rem 0.6rem", fontSize: "0.76rem" }}
+                        onClick={() => void handleResolveApproval(ap.approval_id, false)}
+                        disabled={busy}
+                      >
+                        <XCircle size={13} />
+                        {lang === "zh" ? "拒绝" : "Deny"}
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="mono" style={{ fontSize: "0.74rem", color: "var(--text-subtle)" }}>
+                      {ap.reviewer} {ap.approval_token ? `· token=${ap.approval_token.slice(0, 14)}…` : ""}
+                    </span>
+                  )}
+                </div>
+                <div className="mono" style={{ marginTop: "0.3rem", fontSize: "0.76rem" }}>
+                  args={JSON.stringify(ap.arguments)}
+                </div>
+                <div style={{ marginTop: "0.2rem", fontSize: "0.76rem", color: "var(--text-subtle)" }}>{ap.reason}</div>
+              </div>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* MCP Supply-Chain Pinning & Quarantine Dashboard */}
@@ -465,6 +590,44 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                 </div>
               </div>
 
+              <div className="grid-3">
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>enforcement_mode</div>
+                  <select
+                    className="select mono"
+                    value={policyDraft.enforcement_mode ?? "enforce"}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, enforcement_mode: e.target.value })}
+                  >
+                    <option value="enforce">enforce (hard block)</option>
+                    <option value="approve">approve (HITL queue)</option>
+                    <option value="audit">audit (shadow log)</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>missing_prompt_tainted_action</div>
+                  <select
+                    className="select mono"
+                    value={policyDraft.missing_prompt_tainted_action ?? "approve"}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, missing_prompt_tainted_action: e.target.value })}
+                  >
+                    <option value="approve">approve (HITL ask/queue)</option>
+                    <option value="enforce">enforce (fail-closed)</option>
+                    <option value="audit">audit (log only)</option>
+                  </select>
+                </div>
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>dns_ssrf_resolution</div>
+                  <select
+                    className="select mono"
+                    value={policyDraft.dns_ssrf_resolution ? "true" : "false"}
+                    onChange={(e) => setPolicyDraft({ ...policyDraft, dns_ssrf_resolution: e.target.value === "true" })}
+                  >
+                    <option value="false">false (offline/fast)</option>
+                    <option value="true">true (live DNS rebinding check)</option>
+                  </select>
+                </div>
+              </div>
+
               <div className="grid-2">
                 <div>
                   <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>trusted_email_domains</div>
@@ -514,18 +677,29 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
               </button>
             </div>
             <div className="grid-3" style={{ marginBottom: "0.6rem" }}>
-              <select className="select" value={clientKind} onChange={(e) => setClientKind(e.target.value as "claude_desktop" | "cursor" | "vscode")}>
+              <select
+                className="select"
+                value={clientKind}
+                onChange={(e) => setClientKind(e.target.value as "claude_desktop" | "claude_code_hooks" | "cursor" | "vscode")}
+              >
                 <option value="claude_desktop">Claude Desktop</option>
+                <option value="claude_code_hooks">Claude Code (Native Hooks)</option>
                 <option value="cursor">Cursor IDE</option>
                 <option value="vscode">VS Code (mcp.json)</option>
               </select>
-              <select className="select" value={transport} onChange={(e) => setTransport(e.target.value as "stdio" | "http")}>
+              <select
+                className="select"
+                value={transport}
+                disabled={clientKind === "claude_code_hooks"}
+                onChange={(e) => setTransport(e.target.value as "stdio" | "streamable_http" | "http")}
+              >
                 <option value="stdio">stdio proxy (zero-code)</option>
-                <option value="http">HTTP gateway</option>
+                <option value="streamable_http">Streamable HTTP (/mcp)</option>
+                <option value="http">Legacy JSON-RPC HTTP</option>
               </select>
               <input className="input mono" value={serverName} onChange={(e) => setServerName(e.target.value)} placeholder="server name" />
             </div>
-            {transport === "stdio" && (
+            {transport === "stdio" && clientKind !== "claude_code_hooks" && (
               <input
                 className="input mono"
                 style={{ marginBottom: "0.6rem" }}

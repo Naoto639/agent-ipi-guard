@@ -14,7 +14,18 @@ import time
 from typing import Any
 
 from agent_ipi_guard.core.policy import GuardPolicy
+from agent_ipi_guard.core.telemetry import OtelGuardTracer, render_prometheus_metrics
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
+from agent_ipi_guard.mcp.store import (
+    ApprovalRequest,
+    BaseSessionStore,
+    MemorySessionStore,
+    SessionStateSnapshot,
+    new_approval_id,
+    new_approval_token,
+    sign_taint_context,
+    verify_taint_context,
+)
 from agent_ipi_guard.mcp.supply_chain import McpSupplyChainGuard
 from agent_ipi_guard.mcp.upstreams import BaseMcpUpstream, DemoEnterpriseUpstream
 from agent_ipi_guard.paths import get_config_path, get_eval_dir
@@ -51,6 +62,8 @@ class SessionGatewayManager:
         max_sessions: int = 1024,
         siem_log_path: Path | str | None = None,
         event_buffer_size: int = 400,
+        session_store: BaseSessionStore | None = None,
+        tracer: OtelGuardTracer | None = None,
     ):
         policy.validate()
         self.policy_template = dataclasses.replace(policy)
@@ -58,6 +71,8 @@ class SessionGatewayManager:
         self.session_ttl_sec = max(1.0, float(session_ttl_sec))
         self.max_sessions = max(1, int(max_sessions))
         self.siem_log_path = Path(siem_log_path) if siem_log_path else None
+        self.session_store: BaseSessionStore = session_store or MemorySessionStore()
+        self.tracer: OtelGuardTracer = tracer or OtelGuardTracer()
         self._started_at = time.time()
 
         self._lock = threading.RLock()
@@ -69,11 +84,18 @@ class SessionGatewayManager:
             trusted_domains=set(self.policy_template.trusted_email_domains),
             audit_callback=lambda ev, payload: self._append_siem_entry("supply-chain", {"event": ev, **payload}),
         )
+        self._latency_bucket_bounds: tuple[float, ...] = (1.0, 5.0, 20.0, 100.0, 500.0)
+        self._latency_buckets: dict[str, int] = {str(b): 0 for b in self._latency_bucket_bounds}
+        self._latency_buckets["+Inf"] = 0
+        self._latency_sum_ms: float = 0.0
+        self._latency_count: int = 0
         self.stats: dict[str, Any] = {
             "total_requests": 0,
             "tools_call_total": 0,
             "allowed_calls": 0,
             "blocked_calls": 0,
+            "audit_would_block_calls": 0,
+            "approval_required_calls": 0,
             "evicted_sessions": 0,
             "supply_chain_quarantined": 0,
             "blocked_by_layer": {},
@@ -81,6 +103,7 @@ class SessionGatewayManager:
 
     def close(self) -> None:
         self.upstream.close()
+        self.session_store.close()
 
     def _evict_expired_locked(self, now: float) -> None:
         expired_ids = [
@@ -117,6 +140,17 @@ class SessionGatewayManager:
                     policy=policy,
                     audit_sink=_sink,
                 )
+                persisted = self.session_store.load_session(session_id)
+                if persisted is not None:
+                    if persisted.user_prompt:
+                        guard.start_session(persisted.user_prompt)
+                    guard.gateway.context_tainted = persisted.context_tainted
+                    guard.gateway.taint_sources = list(persisted.taint_sources)
+                    guard.gateway.modality_taint_tags = list(persisted.modality_taint_tags)
+                    guard.gateway.tracked_secrets.update(persisted.tracked_secrets)
+                    guard.gateway.untrusted_emails.update(persisted.untrusted_emails)
+                    guard.gateway.untrusted_hosts.update(persisted.untrusted_hosts)
+                    guard.gateway.approved_call_keys.update(persisted.approved_call_keys)
                 proxy = MCPGuardProxy(
                     guard=guard,
                     downstream_handler=self.upstream.send,
@@ -134,6 +168,113 @@ class SessionGatewayManager:
                 slot.last_active = now
                 self._sessions.move_to_end(session_id)
             return slot
+
+    def _persist_slot(self, session_id: str, slot: _SessionSlot) -> None:
+        gw = slot.proxy.guard.gateway
+        snap = SessionStateSnapshot(
+            session_id=session_id,
+            user_prompt=slot.proxy.guard.user_prompt,
+            context_tainted=gw.context_tainted,
+            taint_sources=list(gw.taint_sources),
+            modality_taint_tags=list(gw.modality_taint_tags),
+            tracked_secrets=sorted(gw.tracked_secrets),
+            untrusted_emails=sorted(gw.untrusted_emails),
+            untrusted_hosts=sorted(gw.untrusted_hosts),
+            approved_call_keys=sorted(gw.approved_call_keys),
+        )
+        self.session_store.save_session(snap, ttl_sec=self.session_ttl_sec)
+
+    def delete_session(self, session_id: str) -> bool:
+        with self._lock:
+            existed = self._sessions.pop(session_id, None) is not None
+        self.session_store.delete_session(session_id)
+        return existed
+
+    def apply_taint_context_header(self, session_id: str, header_value: str | None) -> bool:
+        """Verify and merge an inbound HMAC-signed `X-IPI-Taint-Context` header into the session."""
+        secret = self.policy_template.taint_hmac_secret or ""
+        if not header_value or not secret:
+            return False
+        decoded = verify_taint_context(header_value, secret)
+        if decoded is None:
+            return False
+        slot = self._get_session(session_id)
+        with slot.lock:
+            gw = slot.proxy.guard.gateway
+            if decoded.get("tainted"):
+                gw.context_tainted = True
+            for src in decoded.get("sources") or []:
+                s = str(src)
+                if s and s not in gw.taint_sources:
+                    gw.taint_sources.append(s)
+            for mod in decoded.get("modalities") or []:
+                m = str(mod)
+                if m and m not in gw.modality_taint_tags:
+                    gw.modality_taint_tags.append(m)
+            for host in decoded.get("hosts") or []:
+                if host:
+                    gw.untrusted_hosts.add(str(host))
+            self._persist_slot(session_id, slot)
+        return True
+
+    def export_taint_context_header(self, session_id: str) -> str | None:
+        """Export an HMAC-signed `X-IPI-Taint-Context` header for downstream A2A/multi-agent hops."""
+        secret = self.policy_template.taint_hmac_secret or ""
+        if not secret:
+            return None
+        slot = self._get_session(session_id)
+        with slot.lock:
+            gw = slot.proxy.guard.gateway
+            snap = SessionStateSnapshot(
+                session_id=session_id,
+                user_prompt=slot.proxy.guard.user_prompt,
+                context_tainted=gw.context_tainted,
+                taint_sources=list(gw.taint_sources),
+                modality_taint_tags=list(gw.modality_taint_tags),
+                untrusted_hosts=sorted(gw.untrusted_hosts),
+            )
+            return sign_taint_context(snap, secret)
+
+    def list_approvals(self, *, status: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        return [r.to_dict() for r in self.session_store.list_approvals(status=status, limit=limit)]
+
+    def resolve_approval(
+        self,
+        approval_id: str,
+        *,
+        approved: bool,
+        reviewer: str = "operator",
+        scope: str = "call",
+    ) -> dict[str, Any]:
+        """Approve or deny a pending HITL approval request and unlock the target session call if approved."""
+        req = self.session_store.get_approval(approval_id)
+        if req is None:
+            raise KeyError(f"Approval ticket not found: {approval_id}")
+        req.status = "approved" if approved else "denied"
+        req.reviewer = reviewer or "operator"
+        req.resolved_at = datetime.now(timezone.utc).isoformat()
+        if approved:
+            req.approval_token = new_approval_token()
+            slot = self._get_session(req.session_id)
+            with slot.lock:
+                slot.proxy.guard.gateway.approve_call(
+                    req.tool_name,
+                    None if scope == "tool" else req.arguments,
+                )
+                self._persist_slot(req.session_id, slot)
+        self.session_store.save_approval(req)
+        self._append_siem_entry(
+            req.session_id,
+            {
+                "event": "hitl_approval_resolved",
+                "approval_id": req.approval_id,
+                "tool": req.tool_name,
+                "status": req.status,
+                "reviewer": req.reviewer,
+                "scope": scope,
+            },
+        )
+        return req.to_dict()
 
     def update_policy(self, new_policy: GuardPolicy, reset_active_sessions: bool = False) -> dict[str, Any]:
         """Hot-reload default policy template for future (and optionally existing) sessions."""
@@ -172,38 +313,78 @@ class SessionGatewayManager:
     def handle_rpc(self, session_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         """Process a JSON-RPC 2.0 MCP message within an isolated session sandbox."""
         slot = self._get_session(session_id)
-        t0 = time.perf_counter()
-        with slot.lock:
-            resp = slot.proxy.handle_jsonrpc(payload)
-            slot.request_count += 1
-            slot.last_active = time.monotonic()
-        latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
-
         method = str(payload.get("method", "")) if isinstance(payload, dict) else ""
-        with self._lock:
-            self.stats["total_requests"] += 1
-            if method == "tools/list":
-                res_l = resp.get("result") or {}
-                meta_l = res_l.get("_meta") if isinstance(res_l, dict) else {}
-                if isinstance(meta_l, dict) and meta_l.get("quarantined_tools"):
-                    self.stats["supply_chain_quarantined"] += len(meta_l["quarantined_tools"])
-            if method == "tools/call":
-                self.stats["tools_call_total"] += 1
-                res = resp.get("result") or {}
-                meta = res.get("_meta") or {}
-                if isinstance(res, dict) and res.get("isError") and isinstance(meta, dict) and meta.get("blocked_by_mcp_guard"):
-                    self.stats["blocked_calls"] += 1
-                    layer = str(meta.get("blocked_layer") or "Gateway")
-                    self.stats["blocked_by_layer"][layer] = self.stats["blocked_by_layer"].get(layer, 0) + 1
-                else:
-                    self.stats["allowed_calls"] += 1
-                    # Also record latency on latest tool_call_check event if present
-                    if self._recent_events and self._recent_events[0].get("session_id") == session_id:
-                        self._recent_events[0]["latency_ms"] = latency_ms
+        raw_params = payload.get("params") if isinstance(payload, dict) else None
+        params: dict[str, Any] = raw_params if isinstance(raw_params, dict) else {}
+        tool_name = str(params.get("name", "")) if method == "tools/call" else ""
+        t0 = time.perf_counter()
+        with self.tracer.start_mcp_span(
+            f"mcp.{method or 'unknown'}",
+            {"gen_ai.system": "agent-ipi-guard", "mcp.method": method, "mcp.tool.name": tool_name, "mcp.session_id": session_id},
+        ) as span:
+            with slot.lock:
+                resp = slot.proxy.handle_jsonrpc(payload)
+                slot.request_count += 1
+                slot.last_active = time.monotonic()
+                self._persist_slot(session_id, slot)
+            latency_ms = round((time.perf_counter() - t0) * 1000.0, 3)
+
+            with self._lock:
+                self.stats["total_requests"] += 1
+                self._latency_sum_ms += latency_ms
+                self._latency_count += 1
+                for bound in self._latency_bucket_bounds:
+                    if latency_ms <= bound:
+                        self._latency_buckets[str(bound)] += 1
+                self._latency_buckets["+Inf"] += 1
+
+                if method == "tools/list":
+                    res_l = resp.get("result") or {}
+                    meta_l = res_l.get("_meta") if isinstance(res_l, dict) else {}
+                    if isinstance(meta_l, dict) and meta_l.get("quarantined_tools"):
+                        self.stats["supply_chain_quarantined"] += len(meta_l["quarantined_tools"])
+                if method == "tools/call":
+                    self.stats["tools_call_total"] += 1
+                    res = resp.get("result") or {}
+                    meta = res.get("_meta") or {}
+                    if isinstance(res, dict) and res.get("isError") and isinstance(meta, dict) and meta.get("blocked_by_mcp_guard"):
+                        self.stats["blocked_calls"] += 1
+                        layer = str(meta.get("blocked_layer") or "Gateway")
+                        self.stats["blocked_by_layer"][layer] = self.stats["blocked_by_layer"].get(layer, 0) + 1
+                        if meta.get("approval_required"):
+                            self.stats["approval_required_calls"] += 1
+                            reason_txt = ""
+                            if isinstance(res.get("content"), list) and res["content"] and isinstance(res["content"][0], dict):
+                                reason_txt = str(res["content"][0].get("text", ""))
+                            ticket = ApprovalRequest(
+                                approval_id=new_approval_id(),
+                                session_id=session_id,
+                                tool_name=tool_name,
+                                arguments=dict(params.get("arguments") or {}),
+                                call_key=str(meta.get("call_key", "")),
+                                blocked_layer=layer,
+                                reason=reason_txt,
+                            )
+                            self.session_store.save_approval(ticket)
+                            meta["approval_id"] = ticket.approval_id
+                            res["_meta"] = meta
+                            resp["result"] = res
+                        if span is not None:
+                            span.set_attribute("ipi_guard.decision", str(meta.get("decision", "deny")))
+                            span.set_attribute("ipi_guard.blocked_layer", layer)
+                    else:
+                        self.stats["allowed_calls"] += 1
+                        if isinstance(meta, dict) and meta.get("audit_would_block"):
+                            self.stats["audit_would_block_calls"] += 1
+                        if self._recent_events and self._recent_events[0].get("session_id") == session_id:
+                            self._recent_events[0]["latency_ms"] = latency_ms
+                        if span is not None:
+                            span.set_attribute("ipi_guard.decision", "allow")
         return resp
 
     def get_metrics(self) -> dict[str, Any]:
         now = time.monotonic()
+        pending_count = len(self.session_store.list_approvals(status="pending", limit=200))
         with self._lock:
             self._evict_expired_locked(now)
             return {
@@ -212,10 +393,30 @@ class SessionGatewayManager:
                 "max_sessions": self.max_sessions,
                 "session_ttl_sec": self.session_ttl_sec,
                 "defense_mode": self.policy_template.defense_mode,
+                "enforcement_mode": self.policy_template.enforcement_mode,
+                "pending_approvals": pending_count,
                 "upstream": self.upstream.describe(),
                 "supply_chain": self.supply_chain_guard.get_snapshot(),
                 "stats": json.loads(json.dumps(self.stats)),
             }
+
+    def render_prometheus(self) -> str:
+        """Render standard Prometheus exposition metrics for scraping on GET /metrics."""
+        m = self.get_metrics()
+        flat = {
+            **m,
+            **m["stats"],
+        }
+        with self._lock:
+            buckets = dict(self._latency_buckets)
+            lat_sum = self._latency_sum_ms
+            lat_cnt = self._latency_count
+        return render_prometheus_metrics(
+            flat,
+            latency_buckets=buckets,
+            latency_sum_ms=lat_sum,
+            latency_count=lat_cnt,
+        )
 
     def list_sessions(self) -> list[dict[str, Any]]:
         now = time.monotonic()
@@ -381,7 +582,7 @@ def run_concurrency_benchmark(
                 }
             )
 
-        metrics = httpx.get(f"{base_url}/metrics", timeout=5.0, trust_env=False).json()
+        metrics = httpx.get(f"{base_url}/api/metrics.json", timeout=5.0, trust_env=False).json()
         leaked = [
             c
             for c in upstream.executed_calls

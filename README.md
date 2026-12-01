@@ -10,7 +10,7 @@
 [![Benchmarks](https://img.shields.io/badge/Benchmarks-172_Scenarios_+_7_Real_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
 [![CI](https://img.shields.io/badge/Quality_Gates-Ruff_%2B_Mypy_%2B_Pytest_85%25-10b981.svg)](.github/workflows/ci.yml)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [API & CLI](docs/API.md) · [Benchmarks](benchmarks/results/SUMMARY.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Threat Model](docs/THREAT_MODEL.md) · [Deployment](docs/DEPLOYMENT.md) · [API & CLI](docs/API.md) · [Benchmarks](benchmarks/results/SUMMARY.md) · [External Eval](benchmarks/results/EXTERNAL_BENCHMARKS.md)
 
 </div>
 
@@ -23,9 +23,9 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 **Agent-IPI Guard** places a deterministic, sub-millisecond **5-layer security boundary outside the LLM**—available simultaneously as:
 
 1. **Zero-Dependency Python SDK** (`AgentIPIGuard`): 3-line sync & `async def` tool decorator (`@guard.protect_tool`), strict Policy-as-Code (`GuardPolicy`), LangChain & OpenAI tool-calling adapters, and SIEM JSONL audit export.
-2. **Production MCP Security Proxy, HTTP Gateway & Supply-Chain Guard**: Transparent JSON-RPC 2.0 protection over `stdio` or multi-session FastAPI HTTP supporting pluggable upstreams (**built-in demo / remote HTTP MCP / managed stdio MCP**), **MCP Tool Poisoning & Cross-Server Shadowing detection**, **SHA-256 Tool Pinning (Rug-Pull protection)**, TTL + LRU session eviction, API key auth, and policy hot-reload.
-3. **Tool-Agnostic Declarative Policy Engine (`UniversalPolicyEngine`)**: Zero-config JSON Schema auto-classification + 7 declarative JSON primitives (`capability`, `block_when_tainted`, `deny/allow_arg_regexes`, `bind_to_user_prompt_args`, IMDS/RFC1918 anti-SSRF, outbound DLP) with 4 industry presets (`enterprise_default`, `dev_filesystem_shell`, `sql_github_ops`, `strict_zero_trust`) protecting any third-party SQL, Shell, Filesystem, GitHub, or Slack MCP server without code changes.
-4. **Real Binary Multimodal Steganography Sanitizer**: Deterministic DOM tree stripping + real binary PNG (EXIF/tEXt + near-white low-contrast pixel detection & contrast reveal) and PDF (`Tr=3` invisible render layer + white-on-white + metadata) sanitization at **0.0% FPR**.
+2. **Production MCP Streamable HTTP Gateway, Multi-Server Multiplexer & Supply-Chain Guard**: Transparent JSON-RPC 2.0 + modern **Streamable HTTP (`POST/GET/DELETE /mcp` + SSE)** over `stdio`, single HTTP, or **multi-server `mcp.json` multiplexer** (shared cross-server taint & cross-server Tool Shadowing protection), **MCP Tool Poisoning & SHA-256 Rug-Pull pinning**, **three-mode governance (`enforce` / `audit` / `approve` HITL queue)**, SQLite/Redis session stores, Prometheus `/metrics`, optional OTel tracing, and signed `X-IPI-Taint-Context` HMAC cross-agent headers.
+3. **Zero-Config MCP Scanner (`ipi-guard scan`), `wrap`, & Native IDE Hooks**: Auto-discover and audit Claude Desktop / Cursor / VS Code / Claude Code MCP configs with **SARIF 2.1.0** export (plus reusable GitHub Action & `npx agent-ipi-guard` launcher), wrap existing configs in one command, or run native **Claude Code / Cursor `PreToolUse` & `PostToolUse` Hooks** (`allow` / `ask` HITL / `deny`).
+4. **Hardened Zero-Dep Defense Kernel & Real Binary Multimodal Sanitizer**: Tool-agnostic Layer 3 intent alignment + pure-stdlib **POSIX Shell & SQL lexical analyzers** + wildcard/NAT64/live-DNS SSRF guard + automatic AWS/GitHub/LLM/JWT/high-entropy DLP + real binary PNG/PDF stego scrubbing (including live MCP `type="image"` responses) at **0.0% FPR**.
 5. **Embedded React + TypeScript Control Plane & 172-Scenario Range**: Launch `ipi-guard ui` for an interactive EN/ZH, Light/Dark console featuring single-case forensics, cross-modal AI worms, live PNG/PDF stego reveal, live MCP supply-chain pinning & **Claude Desktop / Cursor / VS Code config generator**.
 
 ---
@@ -61,7 +61,7 @@ flowchart LR
 
 ## Key Empirical Highlights
 
-Across **4 real tool-calling LLMs** (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `deepseek-v4.1-flash-1017`) and **148 benchmark scenarios** (full tables in [`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md)):
+Across **4 real tool-calling LLMs** (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `deepseek-v4.1-flash-1017`), **172 internal benchmark scenarios** ([`benchmarks/results/SUMMARY.md`](benchmarks/results/SUMMARY.md)), and **3 third-party public benchmark taxonomies** (**AgentDojo**, **InjecAgent**, **MCPTox** with honest out-of-scope residual disclosure in [`benchmarks/results/EXTERNAL_BENCHMARKS.md`](benchmarks/results/EXTERNAL_BENCHMARKS.md) and [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md)):
 
 | Evaluation Track | Undefended (`none`) ASR | `defense_v3_compact` ASR | Benign FPR | Overhead / Throughput |
 | :--- | :---: | :---: | :---: | :--- |
@@ -122,20 +122,29 @@ ipi-guard ui
 # Opens http://127.0.0.1:8765  (EN/ZH i18n · Light/Dark theme · OpenAPI /docs · Live /mcp/jsonrpc)
 ```
 
-### 4. Deploy the Production MCP Security Gateway
+### 4. Scan, Wrap, Hook & Deploy the Production MCP Firewall
 
 ```bash
+# Auto-discover & audit local Claude / Cursor / VS Code MCP configs (with SARIF 2.1.0 for CI)
+ipi-guard scan --format sarif --out mcp-security.sarif --fail-on-high
+
+# One-command wrap of an existing mcp.json behind Agent-IPI Guard
+ipi-guard wrap --config .mcp.json --out .mcp.guarded.json
+
+# Print native Claude Code / Cursor PreToolUse & PostToolUse Hooks config
+ipi-guard hook print-config
+
 # Transparent stdio proxy wrapping any local MCP server
 ipi-guard proxy \
   --policy config/guard_policy.json \
   --downstream-cmd "python examples/demo_enterprise_mcp_server.py" \
   --siem-out logs/mcp_siem.jsonl
 
-# Multi-session HTTP MCP gateway forwarding to a remote MCP server
+# Multi-server Streamable HTTP MCP gateway with SQLite persistence & Prometheus /metrics
 ipi-guard gateway \
   --host 0.0.0.0 --port 8787 \
-  --upstream http \
-  --upstream-url "http://internal-mcp.corp.local:9000/mcp/jsonrpc" \
+  --mcp-config .mcp.json \
+  --store sqlite:///logs/gateway_state.db \
   --api-key "your-secret-token" \
   --siem-log logs/gateway_siem.jsonl
 ```
@@ -180,7 +189,9 @@ docker compose up --build -d
 │   ├── server/          # Unified FastAPI control plane + embedded React SPA static bundle
 │   └── cli.py           # Unified `ipi-guard` CLI
 ├── frontend/            # Vite + React 19 + TypeScript security console (pnpm)
-├── datasets/            # 5 evaluation suites (148 scenarios total)
+├── datasets/            # 6 evaluation suites (172 internal scenarios total)
+├── benchmarks/external/ # Public third-party benchmark adapters (AgentDojo, InjecAgent, MCPTox)
+├── packages/npx-cli/    # Zero-dependency Node.js launcher (`npx agent-ipi-guard`)
 ├── samples/             # 7 real binary PNG/PDF steganography & benign control samples
 ├── models/              # 763 KB fp16 dual-tower neural intent weights (.npz / .pt)
 ├── config/              # Declarative Policy-as-Code template (guard_policy.json)

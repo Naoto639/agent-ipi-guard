@@ -1,4 +1,5 @@
 import type {
+  ApprovalTicket,
   BootstrapPayload,
   ClientConfigResponse,
   ExportReportResponse,
@@ -86,6 +87,23 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
+    }),
+
+  gatewayProbeHitl: () =>
+    requestJson<{ session_id: string; decision: string; approval_id: string; approvals: ApprovalTicket[] }>(
+      "/api/gateway/probe-hitl",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+      }
+    ),
+
+  resolveApproval: (approval_id: string, approved: boolean, reviewer = "console-admin", scope: "call" | "tool" = "call") =>
+    requestJson<{ status: string; approval: ApprovalTicket }>(`/api/gateway/approvals/${encodeURIComponent(approval_id)}/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ approved, reviewer, scope }),
     }),
 
   approveSupplyChainPin: (payload: { tool_name?: string; reset_all?: boolean }) =>

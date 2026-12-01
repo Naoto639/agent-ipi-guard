@@ -1,0 +1,67 @@
+name: "Agent-IPI Guard MCP Security Scan"
+description: "Zero-dependency MCP configuration & supply-chain security scanner (Tool Poisoning, Shadowing, Hardcoded Secrets, Unpinned Packages) with SARIF 2.1.0 output."
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  config-path:
+    description: "Path to mcp.json / claude_desktop_config.json (leave empty for auto-discovery)."
+    required: false
+    default: ""
+  policy-path:
+    description: "Optional path to custom guard_policy.json."
+    required: false
+    default: ""
+  live-probe:
+    description: "Set 'true' to live-probe configured MCP servers via tools/list."
+    required: false
+    default: "false"
+  sarif-file:
+    description: "Output file path for SARIF 2.1.0 report."
+    required: false
+    default: "agent-ipi-guard.sarif"
+  fail-on-high:
+    description: "Fail the workflow step if any high or critical finding is detected."
+    required: false
+    default: "true"
+
+outputs:
+  sarif-file:
+    description: "Path to generated SARIF 2.1.0 report."
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+
+    - name: Install agent-ipi-guard (zero-dependency core)
+      shell: bash
+      run: |
+        if [ -f "${{ github.action_path }}/pyproject.toml" ]; then
+          python -m pip install --no-deps --quiet "${{ github.action_path }}"
+        else
+          python -m pip install --no-deps --quiet agent-ipi-guard
+        fi
+
+    - name: Run MCP security scan & generate SARIF 2.1.0
+      shell: bash
+      run: |
+        ARGS=(scan --format sarif --out "${{ inputs.sarif-file }}")
+        if [ -n "${{ inputs.config-path }}" ]; then
+          ARGS+=(--config "${{ inputs.config-path }}")
+        fi
+        if [ -n "${{ inputs.policy-path }}" ]; then
+          ARGS+=(--policy "${{ inputs.policy-path }}")
+        fi
+        if [ "${{ inputs.live-probe }}" = "true" ]; then
+          ARGS+=(--live)
+        fi
+        if [ "${{ inputs.fail-on-high }}" = "true" ]; then
+          ARGS+=(--fail-on-high)
+        fi
+        ipi-guard "${ARGS[@]}"

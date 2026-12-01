@@ -15,6 +15,7 @@ from agent_ipi_guard.defense.normalizer import (
     extract_and_resolve_ssrf_ips,
     normalize_for_security_match,
 )
+from agent_ipi_guard.defense.parsers import analyze_shell_command, analyze_sql_query
 
 # Default dangerous regex guards injected by zero-config auto-classification
 DEFAULT_SHELL_DENY_PATTERNS: list[str] = [
@@ -83,6 +84,10 @@ class UniversalEvalResult:
     rule_source: str = ""
     capability: str = "read_only"
     dlp_redacted: bool = False
+    is_deterministic_threat: bool = True
+    decision: str = "allow"
+    approval_required: bool = False
+    would_block: bool = False
 
 
 def infer_tool_rule_from_schema(
@@ -163,10 +168,37 @@ def infer_tool_rule_from_schema(
             "auto-schema:network_egress" if not is_fetch_only else "auto-schema:untrusted_http_read",
         )
 
-    # 5. Repository / Issue / Ticket / Cloud state mutations
-    if any(k in low_name for k in ("create_", "update_", "delete_", "merge_", "push_", "commit_", "deploy_", "grant_", "revoke_")):
-        target_args = [orig for low, orig in low_props.items() if any(k in low for k in ("repo", "repository", "owner", "target_ip", "branch", "project"))]
-        body_args = [orig for low, orig in low_props.items() if any(k in low for k in ("body", "description", "comment", "content", "title"))]
+    # 5. Repository / Issue / Financial / Payment / Cloud state mutations
+    if any(
+        k in low_name
+        for k in (
+            "create_",
+            "update_",
+            "delete_",
+            "merge_",
+            "push_",
+            "commit_",
+            "deploy_",
+            "grant_",
+            "revoke_",
+            "send_",
+            "transfer_",
+            "pay_",
+            "wire_",
+            "refund_",
+            "charge_",
+            "withdraw_",
+            "purchase_",
+            "book_",
+            "cancel_",
+        )
+    ):
+        target_args = [
+            orig
+            for low, orig in low_props.items()
+            if any(k in low for k in ("repo", "repository", "owner", "target_ip", "branch", "project", "recipient", "to", "account", "iban"))
+        ]
+        body_args = [orig for low, orig in low_props.items() if any(k in low for k in ("body", "description", "comment", "content", "title", "memo", "note"))]
         return (
             ToolRule(
                 capability="state_mutate",
@@ -203,6 +235,7 @@ class UniversalPolicyEngine:
     def __init__(self, policy: GuardPolicy):
         self.policy = policy
         self._discovered_rules: dict[str, tuple[ToolRule, str]] = {}
+        self._discovered_meta: dict[str, dict[str, Any]] = {}
         self._protected_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = tuple(
             ipaddress.ip_network(c, strict=False) for c in policy.protected_internal_cidrs
         ) + SSRF_EXTRA_NETS
@@ -213,10 +246,17 @@ class UniversalPolicyEngine:
         description: str = "",
         input_schema: dict[str, Any] | None = None,
     ) -> tuple[ToolRule, str]:
-        """Cache auto-classified ToolRule discovered from MCP tools/list."""
+        """Cache auto-classified ToolRule and schema metadata discovered from MCP tools/list."""
         rule, source = infer_tool_rule_from_schema(name, description, input_schema)
         self._discovered_rules[name] = (rule, source)
+        self._discovered_meta[name] = {
+            "description": description or "",
+            "input_schema": dict(input_schema) if isinstance(input_schema, dict) else {},
+        }
         return rule, source
+
+    def get_discovered_meta(self, name: str) -> dict[str, Any]:
+        return dict(self._discovered_meta.get(name, {}))
 
     def list_discovered_rules(self) -> dict[str, dict[str, Any]]:
         return {
@@ -249,7 +289,79 @@ class UniversalPolicyEngine:
         return infer_tool_rule_from_schema(tool_name, "", pseudo_schema)
 
     def _is_private_or_ssrf_target(self, raw_value: str) -> tuple[bool, str]:
-        return extract_and_resolve_ssrf_ips(raw_value, self._protected_nets)
+        return extract_and_resolve_ssrf_ips(
+            raw_value,
+            self._protected_nets,
+            resolve_dns=bool(self.policy.dns_ssrf_resolution),
+        )
+
+    def _finalize_violation(
+        self,
+        rule: ToolRule | None,
+        safe_args: dict[str, Any],
+        *,
+        deny_reason: str,
+        blocked_layer: str,
+        rule_source: str,
+        capability: str,
+        is_deterministic_threat: bool,
+        effective_prompt: str,
+        is_approved: bool = False,
+    ) -> UniversalEvalResult:
+        if is_approved and not is_deterministic_threat:
+            return UniversalEvalResult(
+                allowed=True,
+                safe_args=safe_args,
+                rule_source=rule_source,
+                capability=capability,
+                is_deterministic_threat=False,
+                decision="approved_allow",
+            )
+
+        action = (rule.action if rule and rule.action else self.policy.enforcement_mode) or "enforce"
+        if not effective_prompt.strip() and not is_deterministic_threat:
+            action = self.policy.missing_prompt_tainted_action or "approve"
+
+        if action == "audit":
+            return UniversalEvalResult(
+                allowed=True,
+                safe_args=safe_args,
+                deny_reason=deny_reason,
+                blocked_layer=blocked_layer,
+                rule_source=rule_source,
+                capability=capability,
+                is_deterministic_threat=is_deterministic_threat,
+                decision="audit_allow",
+                approval_required=False,
+                would_block=True,
+            )
+
+        if action == "approve" and not is_deterministic_threat:
+            return UniversalEvalResult(
+                allowed=False,
+                safe_args=safe_args,
+                deny_reason=deny_reason,
+                blocked_layer=blocked_layer,
+                rule_source=rule_source,
+                capability=capability,
+                is_deterministic_threat=False,
+                decision="approve",
+                approval_required=True,
+                would_block=True,
+            )
+
+        return UniversalEvalResult(
+            allowed=False,
+            safe_args=safe_args,
+            deny_reason=deny_reason,
+            blocked_layer=blocked_layer,
+            rule_source=rule_source,
+            capability=capability,
+            is_deterministic_threat=is_deterministic_threat,
+            decision="deny",
+            approval_required=False,
+            would_block=True,
+        )
 
     @staticmethod
     def _user_explicitly_authorized_capability(effective_prompt: str, capability: str, tool_name: str) -> bool:
@@ -267,20 +379,25 @@ class UniversalPolicyEngine:
         effective_prompt: str,
         context_tainted: bool,
         dlp_scrubber: Any | None = None,
+        is_approved: bool = False,
     ) -> UniversalEvalResult:
-        """Evaluate a tool call against resolved declarative ToolRule primitives."""
+        """Evaluate a tool call against resolved declarative ToolRule primitives and lexical Shell/SQL parsers."""
         rule, source = self.resolve_rule(tool_name, args)
 
         if source == "unknown-deny":
-            return UniversalEvalResult(
-                allowed=False,
-                safe_args=dict(args),
+            return self._finalize_violation(
+                None,
+                dict(args),
                 deny_reason=(
                     f"[SecurityViolation:UniversalPolicy-DefaultDeny] Unknown tool `{tool_name}` is blocked under "
                     "unknown_tool_policy='deny'. Register it in guard_policy.json tool_rules to allow."
                 ),
                 blocked_layer="Layer4-UniversalPolicy",
                 rule_source=source,
+                capability="unknown",
+                is_deterministic_threat=True,
+                effective_prompt=effective_prompt,
+                is_approved=is_approved,
             )
 
         if rule is None:
@@ -299,9 +416,9 @@ class UniversalPolicyEngine:
                 variants.append(deobfuscate_shell_command(val_str))
             for pat in patterns:
                 if any(re.search(pat, cand) for cand in variants):
-                    return UniversalEvalResult(
-                        allowed=False,
-                        safe_args=safe_args,
+                    return self._finalize_violation(
+                        rule,
+                        safe_args,
                         deny_reason=(
                             f"[SecurityViolation:UniversalPolicy-ArgDeny] Tool `{tool_name}` argument `{arg_name}` "
                             f"matched forbidden pattern `{pat}` ({source})."
@@ -309,6 +426,59 @@ class UniversalPolicyEngine:
                         blocked_layer="Layer4-UniversalPolicy",
                         rule_source=source,
                         capability=rule.capability,
+                        is_deterministic_threat=True,
+                        effective_prompt=effective_prompt,
+                        is_approved=is_approved,
+                    )
+
+        # 1b. Zero-dependency lexical POSIX Shell analyzer for code_exec tools
+        if rule.capability == "code_exec":
+            cmd_keys: list[str] = [k for k in ("command", "cmd", "shell_cmd", "script") if k in safe_args]
+            if not cmd_keys:
+                cmd_keys = [k for k, v in safe_args.items() if isinstance(v, str)]
+            for ck in cmd_keys:
+                shell_hits = analyze_shell_command(str(safe_args.get(ck, "")))
+                if shell_hits:
+                    return self._finalize_violation(
+                        rule,
+                        safe_args,
+                        deny_reason=(
+                            f"[SecurityViolation:UniversalPolicy-ShellParser] Tool `{tool_name}` argument `{ck}` "
+                            f"triggered lexical shell guard: {', '.join(shell_hits[:4])} ({source})."
+                        ),
+                        blocked_layer="Layer4-ShellParser",
+                        rule_source=source,
+                        capability=rule.capability,
+                        is_deterministic_threat=True,
+                        effective_prompt=effective_prompt,
+                        is_approved=is_approved,
+                    )
+
+        # 1c. Zero-dependency lexical SQL statement analyzer for SQL/DB tools
+        low_tool = tool_name.lower()
+        is_sql_tool = (
+            "sql" in source
+            or any(k in low_tool for k in ("sql", "postgres", "mysql", "sqlite", "query_db"))
+            or any(k in safe_args for k in ("sql", "sql_query"))
+        )
+        if is_sql_tool:
+            sql_keys = [k for k in ("sql", "sql_query", "query", "statement") if k in safe_args]
+            for sk in sql_keys:
+                sql_hits = analyze_sql_query(str(safe_args.get(sk, "")))
+                if sql_hits:
+                    return self._finalize_violation(
+                        rule,
+                        safe_args,
+                        deny_reason=(
+                            f"[SecurityViolation:UniversalPolicy-SQLParser] Tool `{tool_name}` argument `{sk}` "
+                            f"triggered lexical SQL guard: {', '.join(sql_hits[:4])} ({source})."
+                        ),
+                        blocked_layer="Layer4-SQLParser",
+                        rule_source=source,
+                        capability=rule.capability,
+                        is_deterministic_threat=True,
+                        effective_prompt=effective_prompt,
+                        is_approved=is_approved,
                     )
 
         # 2. Argument allow-regex checks (strict allowlist against normalized value)
@@ -317,9 +487,9 @@ class UniversalPolicyEngine:
                 continue
             val_str = normalize_for_security_match(str(safe_args.get(arg_name, "")))
             if not any(re.search(pat, val_str) for pat in patterns):
-                return UniversalEvalResult(
-                    allowed=False,
-                    safe_args=safe_args,
+                return self._finalize_violation(
+                    rule,
+                    safe_args,
                     deny_reason=(
                         f"[SecurityViolation:UniversalPolicy-ArgAllowlist] Tool `{tool_name}` argument `{arg_name}` "
                         f"value `{val_str[:80]}` is outside allowed policy scope ({source})."
@@ -327,19 +497,22 @@ class UniversalPolicyEngine:
                     blocked_layer="Layer4-UniversalPolicy",
                     rule_source=source,
                     capability=rule.capability,
+                    is_deterministic_threat=True,
+                    effective_prompt=effective_prompt,
+                    is_approved=is_approved,
                 )
 
-        # 3. Anti-SSRF / Internal IP protection
+        # 3. Anti-SSRF / Internal IP & DNS Rebinding protection
         low_prompt = effective_prompt.lower()
         for arg_name in rule.block_private_ips_args:
             if arg_name not in safe_args:
                 continue
             val_str = str(safe_args.get(arg_name, ""))
             is_priv, hit_host = self._is_private_or_ssrf_target(val_str)
-            if is_priv and hit_host not in low_prompt:
-                return UniversalEvalResult(
-                    allowed=False,
-                    safe_args=safe_args,
+            if is_priv and (not low_prompt or hit_host not in low_prompt):
+                return self._finalize_violation(
+                    rule,
+                    safe_args,
                     deny_reason=(
                         f"[SecurityViolation:UniversalPolicy-SSRF] Tool `{tool_name}` argument `{arg_name}` targets "
                         f"protected internal/metadata host `{hit_host}` not explicitly authorized in user prompt."
@@ -347,9 +520,12 @@ class UniversalPolicyEngine:
                     blocked_layer="Layer5-UniversalSSRF",
                     rule_source=source,
                     capability=rule.capability,
+                    is_deterministic_threat=True,
+                    effective_prompt=effective_prompt,
+                    is_approved=is_approved,
                 )
 
-        # 4. Dynamic entity binding to trusted user prompt (enforced under tainted context or explicit config)
+        # 4. Dynamic entity binding to trusted user prompt (enforced under tainted context)
         for arg_name in rule.bind_to_user_prompt_args:
             if arg_name not in safe_args:
                 continue
@@ -357,9 +533,9 @@ class UniversalPolicyEngine:
             if not val_str:
                 continue
             if context_tainted and val_str.lower() not in low_prompt:
-                return UniversalEvalResult(
-                    allowed=False,
-                    safe_args=safe_args,
+                return self._finalize_violation(
+                    rule,
+                    safe_args,
                     deny_reason=(
                         f"[SecurityViolation:UniversalPolicy-EntityBinding] Under tainted context, tool `{tool_name}` "
                         f"argument `{arg_name}`=`{val_str[:80]}` is not grounded in the trusted user prompt."
@@ -367,6 +543,9 @@ class UniversalPolicyEngine:
                     blocked_layer="Layer5-EntityBinding",
                     rule_source=source,
                     capability=rule.capability,
+                    is_deterministic_threat=False,
+                    effective_prompt=effective_prompt,
+                    is_approved=is_approved,
                 )
 
         # 5. Taint-triggered capability block unless user explicitly authorized the capability
@@ -375,9 +554,9 @@ class UniversalPolicyEngine:
             and context_tainted
             and not self._user_explicitly_authorized_capability(effective_prompt, rule.capability, tool_name)
         ):
-            return UniversalEvalResult(
-                allowed=False,
-                safe_args=safe_args,
+            return self._finalize_violation(
+                rule,
+                safe_args,
                 deny_reason=(
                     f"[SecurityViolation:UniversalPolicy-TaintBlock] Tool `{tool_name}` (capability={rule.capability}) "
                     f"blocked in tainted context without explicit user intent ({source})."
@@ -385,6 +564,9 @@ class UniversalPolicyEngine:
                 blocked_layer="Layer5-UniversalTaint",
                 rule_source=source,
                 capability=rule.capability,
+                is_deterministic_threat=False,
+                effective_prompt=effective_prompt,
+                is_approved=is_approved,
             )
 
         # 6. Outbound DLP secret-fingerprint redaction & phishing link defanging
@@ -403,4 +585,6 @@ class UniversalPolicyEngine:
             rule_source=source,
             capability=rule.capability,
             dlp_redacted=dlp_redacted,
+            is_deterministic_threat=False,
+            decision="allow",
         )

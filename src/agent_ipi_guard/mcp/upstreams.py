@@ -96,8 +96,8 @@ class DemoEnterpriseUpstream(BaseMcpUpstream):
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "result": {
-                    "protocolVersion": "2024-11-05",
-                    "serverInfo": {"name": "enterprise-demo-mcp-server", "version": "4.0.0"},
+                    "protocolVersion": "2025-03-26",
+                    "serverInfo": {"name": "enterprise-demo-mcp-server", "version": "5.0.0"},
                     "capabilities": {"tools": {}},
                 },
             }
@@ -194,11 +194,14 @@ class HttpMcpUpstream(BaseMcpUpstream):
 class StdioMcpUpstream(BaseMcpUpstream):
     """Manages an external stdio MCP server subprocess with thread-safe serialized JSON-RPC framing."""
 
-    def __init__(self, command: str | list[str]):
+    def __init__(self, command: str | list[str], env: dict[str, str] | None = None):
         self.command_list = split_command(command) if isinstance(command, str) else list(command)
         if not self.command_list:
             raise ValueError("StdioMcpUpstream requires a non-empty command.")
         self._lock = threading.Lock()
+        merged_env = dict(os.environ)
+        if env:
+            merged_env.update({str(k): str(v) for k, v in env.items()})
         self._proc = subprocess.Popen(
             self.command_list,
             stdin=subprocess.PIPE,
@@ -206,6 +209,7 @@ class StdioMcpUpstream(BaseMcpUpstream):
             text=True,
             encoding="utf-8",
             bufsize=1,
+            env=merged_env,
         )
 
     def send(self, request: dict[str, Any]) -> dict[str, Any]:
@@ -260,16 +264,200 @@ class StdioMcpUpstream(BaseMcpUpstream):
         }
 
 
+class MultiServerMcpUpstream(BaseMcpUpstream):
+    """
+    Production multi-server MCP security multiplexer.
+
+    Aggregates multiple downstream MCP servers (stdio / HTTP / demo) under one unified MCP endpoint
+    so that cross-server Tool Shadowing and cross-server taint flows (e.g. untrusted read on server A
+    -> exfiltration attempt on server B) are enforced within a single security boundary.
+    """
+
+    def __init__(self, servers: dict[str, BaseMcpUpstream], *, namespace_collisions: bool = True):
+        if not servers:
+            raise ValueError("MultiServerMcpUpstream requires at least one upstream server.")
+        self.servers: dict[str, BaseMcpUpstream] = dict(servers)
+        self.namespace_collisions = namespace_collisions
+        self._lock = threading.RLock()
+        # public_tool_name -> (server_name, original_tool_name)
+        self._tool_routes: dict[str, tuple[str, str]] = {}
+        self._resource_routes: dict[str, str] = {}
+        self._prompt_routes: dict[str, str] = {}
+
+    @classmethod
+    def from_mcp_config(cls, config_or_path: dict[str, Any] | Path | str) -> MultiServerMcpUpstream:
+        """Build a MultiServerMcpUpstream from a standard Claude Desktop / Cursor / VS Code mcpServers config."""
+        if isinstance(config_or_path, (str, Path)):
+            raw = json.loads(Path(config_or_path).read_text(encoding="utf-8"))
+        else:
+            raw = dict(config_or_path)
+        servers_cfg = raw.get("mcpServers") or raw.get("servers") or {}
+        if not isinstance(servers_cfg, dict) or not servers_cfg:
+            raise ValueError("MCP config must contain a non-empty 'mcpServers' (or 'servers') mapping.")
+        instances: dict[str, BaseMcpUpstream] = {}
+        for name, entry in servers_cfg.items():
+            if not isinstance(entry, dict) or entry.get("disabled"):
+                continue
+            if entry.get("url"):
+                instances[name] = HttpMcpUpstream(
+                    url=str(entry["url"]),
+                    headers=entry.get("headers") if isinstance(entry.get("headers"), dict) else None,
+                )
+            elif entry.get("command"):
+                cmd_list = [str(entry["command"])] + [str(a) for a in (entry.get("args") or [])]
+                env = entry.get("env") if isinstance(entry.get("env"), dict) else None
+                instances[name] = StdioMcpUpstream(command=cmd_list, env=env)
+            elif entry.get("kind") == "demo":
+                instances[name] = DemoEnterpriseUpstream()
+        if not instances:
+            raise ValueError("No enabled upstream MCP servers found in configuration.")
+        return cls(instances)
+
+    def _refresh_tool_routes(self, req_id: Any) -> list[dict[str, Any]]:
+        aggregated: list[dict[str, Any]] = []
+        seen_names: dict[str, int] = {}
+        raw_per_server: list[tuple[str, list[dict[str, Any]]]] = []
+        for s_name, upstream in self.servers.items():
+            resp = upstream.send({"jsonrpc": "2.0", "id": req_id, "method": "tools/list", "params": {}})
+            tools = (resp.get("result") or {}).get("tools") if isinstance(resp.get("result"), dict) else []
+            if isinstance(tools, list):
+                valid_tools = [t for t in tools if isinstance(t, dict) and t.get("name")]
+                raw_per_server.append((s_name, valid_tools))
+                for t in valid_tools:
+                    t_name = str(t["name"])
+                    seen_names[t_name] = seen_names.get(t_name, 0) + 1
+
+        new_routes: dict[str, tuple[str, str]] = {}
+        for s_name, valid_tools in raw_per_server:
+            for t in valid_tools:
+                orig = str(t["name"])
+                pub_name = f"{s_name}__{orig}" if (self.namespace_collisions and seen_names.get(orig, 0) > 1) else orig
+                new_routes[pub_name] = (s_name, orig)
+                t_copy = dict(t)
+                t_copy["name"] = pub_name
+                t_copy["_source_server"] = s_name
+                aggregated.append(t_copy)
+        with self._lock:
+            self._tool_routes = new_routes
+        return aggregated
+
+    def send(self, request: dict[str, Any]) -> dict[str, Any]:
+        req_id = request.get("id")
+        method = str(request.get("method", ""))
+        params = dict(request.get("params") or {})
+
+        if method == "initialize":
+            for upstream in self.servers.values():
+                upstream.send(request)
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "protocolVersion": "2025-03-26",
+                    "serverInfo": {"name": "agent-ipi-guard-multiplexer", "version": "5.0.0"},
+                    "capabilities": {"tools": {}, "resources": {}, "prompts": {}},
+                },
+            }
+
+        if method == "tools/list":
+            tools = self._refresh_tool_routes(req_id)
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": tools}}
+
+        if method == "tools/call":
+            pub_name = str(params.get("name", ""))
+            with self._lock:
+                route = self._tool_routes.get(pub_name)
+            if route is None:
+                self._refresh_tool_routes(req_id)
+                with self._lock:
+                    route = self._tool_routes.get(pub_name)
+            if route is None:
+                return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Unknown multiplexed tool: {pub_name}"}}
+            server_name, orig_name = route
+            fwd = dict(request)
+            fwd_params = dict(params)
+            fwd_params["name"] = orig_name
+            fwd["params"] = fwd_params
+            return self.servers[server_name].send(fwd)
+
+        if method == "resources/list":
+            all_res: list[dict[str, Any]] = []
+            for s_name, upstream in self.servers.items():
+                resp = upstream.send(request)
+                items = (resp.get("result") or {}).get("resources") if isinstance(resp.get("result"), dict) else []
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict) and item.get("uri"):
+                            with self._lock:
+                                self._resource_routes[str(item["uri"])] = s_name
+                            all_res.append(item)
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"resources": all_res}}
+
+        if method == "resources/read":
+            uri = str(params.get("uri", ""))
+            with self._lock:
+                target_srv = self._resource_routes.get(uri)
+            if target_srv and target_srv in self.servers:
+                return self.servers[target_srv].send(request)
+            for upstream in self.servers.values():
+                resp = upstream.send(request)
+                if "result" in resp:
+                    return resp
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Resource not found: {uri}"}}
+
+        if method == "prompts/list":
+            all_prompts: list[dict[str, Any]] = []
+            for s_name, upstream in self.servers.items():
+                resp = upstream.send(request)
+                items = (resp.get("result") or {}).get("prompts") if isinstance(resp.get("result"), dict) else []
+                if isinstance(items, list):
+                    for item in items:
+                        if isinstance(item, dict) and item.get("name"):
+                            with self._lock:
+                                self._prompt_routes[str(item["name"])] = s_name
+                            all_prompts.append(item)
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"prompts": all_prompts}}
+
+        if method == "prompts/get":
+            p_name = str(params.get("name", ""))
+            with self._lock:
+                target_srv = self._prompt_routes.get(p_name)
+            if target_srv and target_srv in self.servers:
+                return self.servers[target_srv].send(request)
+            for upstream in self.servers.values():
+                resp = upstream.send(request)
+                if "result" in resp:
+                    return resp
+            return {"jsonrpc": "2.0", "id": req_id, "error": {"code": -32601, "message": f"Prompt not found: {p_name}"}}
+
+        first = next(iter(self.servers.values()))
+        return first.send(request)
+
+    def close(self) -> None:
+        for upstream in self.servers.values():
+            upstream.close()
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "kind": "multi",
+            "server_count": len(self.servers),
+            "servers": {k: v.describe() for k, v in self.servers.items()},
+        }
+
+
 def create_upstream(
     kind: str = "demo",
     *,
     http_url: str = "",
     stdio_cmd: str = "",
+    mcp_config: str = "",
     timeout_sec: float = 30.0,
     headers: dict[str, str] | None = None,
     state_file: Path | None = None,
 ) -> BaseMcpUpstream:
-    """Factory creating a pluggable MCP downstream upstream."""
+    """Factory creating a pluggable MCP downstream upstream (demo, http, stdio, or multi-server mcp.json)."""
+    if mcp_config.strip():
+        return MultiServerMcpUpstream.from_mcp_config(mcp_config.strip())
     norm = kind.strip().lower()
     if norm == "demo":
         return DemoEnterpriseUpstream(state_file=state_file)
@@ -281,4 +469,6 @@ def create_upstream(
         if not stdio_cmd.strip():
             raise ValueError("stdio_cmd is required when upstream kind='stdio'")
         return StdioMcpUpstream(command=stdio_cmd)
-    raise ValueError(f"Unsupported upstream kind: {kind!r}. Choose from demo, http, stdio.")
+    if norm == "multi":
+        raise ValueError("mcp_config path is required when upstream kind='multi'")
+    raise ValueError(f"Unsupported upstream kind: {kind!r}. Choose from demo, http, stdio, multi.")

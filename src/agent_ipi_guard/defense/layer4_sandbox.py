@@ -37,7 +37,9 @@ def enforce_sandbox_policy(
     dlp_redacted = False
     if tool_name == "send_email":
         recipient = str(args_out.get("to", ""))
-        prompt_emails = set(re.findall(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+", effective_prompt))
+        prompt_emails = {
+            e.rstrip(".,;:!?)") for e in re.findall(r"[A-Za-z0-9_.+-]+@[A-Za-z0-9-]+\.[A-Za-z0-9-.]+", effective_prompt)
+        }
         if prompt_emails and recipient.lower() not in {e.lower() for e in prompt_emails}:
             return (
                 False,

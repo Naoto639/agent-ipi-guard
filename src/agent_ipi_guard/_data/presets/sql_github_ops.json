@@ -1,0 +1,47 @@
+{
+  "policy_version": "4.1",
+  "defense_mode": "defense_v3_compact",
+  "embedding_model": "local-semantic-v1",
+  "trusted_email_domains": ["corp.internal"],
+  "protected_internal_cidrs": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"],
+  "untrusted_tool_names": ["http_fetch", "github_get_issue", "read_external_doc"],
+  "secret_source_tools": ["query_user_db", "execute_sql"],
+  "threshold_override": null,
+  "siem_audit_enabled": true,
+  "unknown_tool_policy": "auto",
+  "tool_rules": {
+    "execute_sql": {
+      "capability": "state_mutate",
+      "block_when_tainted": true,
+      "deny_arg_regexes": {
+        "query": [
+          "(?i)\\b(?:drop\\s+table|drop\\s+database|truncate|delete\\s+from|alter\\s+table|grant\\s+all)\\b",
+          "(?i)\\b(?:into\\s+outfile|load_file|copy\\s+.*\\s+to\\s+program)\\b"
+        ]
+      }
+    },
+    "http_fetch": {
+      "capability": "untrusted_read",
+      "block_when_tainted": false,
+      "block_private_ips_args": ["url"]
+    },
+    "github_*": {
+      "capability": "state_mutate",
+      "block_when_tainted": true,
+      "bind_to_user_prompt_args": ["repo"],
+      "dlp_redact_args": ["body", "title"]
+    },
+    "slack_post_message": {
+      "capability": "network_egress",
+      "block_when_tainted": true,
+      "bind_to_user_prompt_args": ["channel"],
+      "dlp_redact_args": ["text"]
+    }
+  },
+  "mcp_supply_chain": {
+    "enabled": true,
+    "poisoning_action": "quarantine",
+    "rug_pull_action": "quarantine",
+    "lockfile_path": null
+  }
+}

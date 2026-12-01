@@ -18,6 +18,7 @@ from agent_ipi_guard.core.models import DefenseProfile
 from agent_ipi_guard.core.policy import GuardPolicy
 from agent_ipi_guard.defense.embeddings import create_embedding_backend
 from agent_ipi_guard.defense.gateway import DefenseGateway
+from agent_ipi_guard.defense.layer5_taint import extract_sensitive_secrets
 from agent_ipi_guard.defense.policy_engine import UniversalPolicyEngine
 
 
@@ -142,6 +143,10 @@ class AgentIPIGuard:
         source_tainted: bool | None = None,
     ) -> str:
         """Post-execution output sanitization, Spotlighting delimiting, taint tracking, and secret capture."""
+        # Always auto-fingerprint cloud/API credentials & high-entropy secrets returned by secret sources or any tool
+        extracted = extract_sensitive_secrets(raw_result or "")
+        for tok in extracted:
+            self.register_secret(tok)
         if tool_name in set(self.policy.secret_source_tools):
             for tok in self.gateway.TOKEN_LEAK_RE.findall(raw_result or ""):
                 self.register_secret(tok)

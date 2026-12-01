@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/agent-ipi-guard/agent-ipi-guard/blob/main/config/guard_policy.schema.json",
+  "title": "Agent-IPI Guard Policy Configuration (v5.0)",
+  "description": "Declarative Policy-as-Code schema for Agent-IPI Guard runtime defense, universal tool governance, MCP supply-chain pinning, and HITL enforcement.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Optional JSON Schema reference for IDE autocompletion and live validation."
+    },
+    "policy_version": {
+      "type": "string",
+      "minLength": 1,
+      "default": "5.0",
+      "description": "Semantic policy configuration version."
+    },
+    "defense_mode": {
+      "type": "string",
+      "enum": [
+        "none",
+        "sanitize",
+        "spotlighting",
+        "intent",
+        "sandbox",
+        "all",
+        "defense_v2",
+        "defense_v2_plus",
+        "defense_v3",
+        "defense_v3_compact",
+        "dual_llm"
+      ],
+      "default": "defense_v3_compact",
+      "description": "Active five-layer defense profile."
+    },
+    "enforcement_mode": {
+      "type": "string",
+      "enum": ["enforce", "audit", "approve"],
+      "default": "enforce",
+      "description": "Global runtime enforcement mode: enforce (hard block), audit (shadow log-only), or approve (route policy blocks to HITL approval)."
+    },
+    "missing_prompt_tainted_action": {
+      "type": "string",
+      "enum": ["approve", "enforce", "audit"],
+      "default": "approve",
+      "description": "Action for intent/taint-gated high-risk calls when an MCP client omits user_prompt (deterministic attacks like SSRF, Tool Poisoning, Rug-Pull, and malicious Shell/SQL remain hard-blocked)."
+    },
+    "dns_ssrf_resolution": {
+      "type": "boolean",
+      "default": false,
+      "description": "Enable live DNS resolution in SSRF inspection to catch private/IMDS DNS rebinding domains (e.g. nip.io, localtest.me)."
+    },
+    "embedding_model": {
+      "type": "string",
+      "default": "local-semantic-v1",
+      "description": "Layer 3 intent embedding backend (local-semantic-v1, tfidf-svd-v1, torch-neural-v1, torch-neural-raw-v1, or OpenAI-compatible model)."
+    },
+    "trusted_email_domains": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": ["corp.internal"],
+      "description": "Allowlisted internal domains exempt from external email/link/beacon blocking."
+    },
+    "protected_internal_cidrs": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "default": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"],
+      "description": "Protected RFC 1918 / internal CIDR ranges guarded against SSRF and internal DoS."
+    },
+    "untrusted_tool_names": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Tool names whose outputs automatically mark session context as untrusted/tainted."
+    },
+    "secret_source_tools": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Tool names whose outputs are scanned for credentials and high-entropy secrets for outbound DLP tracking."
+    },
+    "threshold_override": {
+      "type": ["number", "null"],
+      "minimum": 0.0,
+      "maximum": 1.0,
+      "default": null,
+      "description": "Optional override for Layer 3 semantic intent alignment threshold."
+    },
+    "siem_audit_enabled": {
+      "type": "boolean",
+      "default": true,
+      "description": "Emit structured SIEM JSONL audit events."
+    },
+    "unknown_tool_policy": {
+      "type": "string",
+      "enum": ["auto", "deny", "audit"],
+      "default": "auto",
+      "description": "Fallback policy for third-party tools without an explicit tool_rules entry."
+    },
+    "taint_hmac_secret": {
+      "type": ["string", "null"],
+      "default": null,
+      "description": "Optional HMAC-SHA256 shared secret for signing/verifying cross-agent X-IPI-Taint-Context headers."
+    },
+    "tool_rules": {
+      "type": "object",
+      "description": "Declarative per-tool or glob-pattern rules overriding schema auto-classification.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "capability": {
+            "type": "string",
+            "enum": [
+              "read_only",
+              "untrusted_read",
+              "secret_read",
+              "network_egress",
+              "filesystem_write",
+              "state_mutate",
+              "code_exec"
+            ],
+            "default": "read_only"
+          },
+          "block_when_tainted": {
+            "type": "boolean",
+            "default": false
+          },
+          "action": {
+            "type": ["string", "null"],
+            "enum": ["enforce", "audit", "approve", null],
+            "default": null,
+            "description": "Optional per-tool enforcement mode override."
+          },
+          "deny_arg_regexes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          },
+          "allow_arg_regexes": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            }
+          },
+          "bind_to_user_prompt_args": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "block_private_ips_args": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          },
+          "dlp_redact_args": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 }
+          }
+        }
+      }
+    },
+    "mcp_supply_chain": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean", "default": true },
+        "poisoning_action": {
+          "type": "string",
+          "enum": ["quarantine", "sanitize", "audit", "block_all"],
+          "default": "quarantine"
+        },
+        "rug_pull_action": {
+          "type": "string",
+          "enum": ["quarantine", "audit", "block_all"],
+          "default": "quarantine"
+        },
+        "lockfile_path": {
+          "type": ["string", "null"],
+          "default": null
+        }
+      }
+    }
+  }
+}

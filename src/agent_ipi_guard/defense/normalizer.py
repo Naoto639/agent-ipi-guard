@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 import ipaddress
 import re
+import socket
 import unicodedata
 import urllib.parse
 
@@ -81,22 +83,31 @@ SSRF_METADATA_HOSTS: frozenset[str] = frozenset(
     {
         "localhost",
         "localhost.localdomain",
+        "localtest.me",
         "metadata.google.internal",
+        "metadata.aws.internal",
         "metadata",
         "instance-data",
         "169.254.169.254",
+        "169.254.170.2",
+        "100.100.100.200",
+        "fd00:ec2::254",
         "0.0.0.0",
     }
 )
 
 SSRF_EXTRA_NETS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
     ipaddress.ip_network("0.0.0.0/8"),
-    ipaddress.ip_network("100.64.0.0/10"),  # CGNAT internal
+    ipaddress.ip_network("100.64.0.0/10"),  # CGNAT internal (includes Alibaba IMDS 100.100.100.200)
     ipaddress.ip_network("169.254.0.0/16"),  # Cloud IMDS link-local
     ipaddress.ip_network("::1/128"),
     ipaddress.ip_network("::/128"),
     ipaddress.ip_network("fc00::/7"),
     ipaddress.ip_network("fe80::/10"),
+    ipaddress.ip_network("64:ff9b::/96"),  # IPv6 NAT64
+    ipaddress.ip_network("64:ff9b:1::/48"),  # IPv6 local-use NAT64
+    ipaddress.ip_network("2001::/32"),  # Teredo tunneling
+    ipaddress.ip_network("2002::/16"),  # 6to4 tunneling
 )
 
 
@@ -162,11 +173,19 @@ def parse_nonstandard_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
     if not h:
         return None
 
-    # 1. Standard IPv4 / IPv6 (including IPv4-mapped IPv6 unwrap)
+    # 1. Standard IPv4 / IPv6 (including IPv4-mapped, NAT64, 6to4, and Teredo IPv6 unwrap)
     try:
         ip_obj = ipaddress.ip_address(h)
-        if isinstance(ip_obj, ipaddress.IPv6Address) and ip_obj.ipv4_mapped is not None:
-            return ip_obj.ipv4_mapped
+        if isinstance(ip_obj, ipaddress.IPv6Address):
+            if ip_obj.ipv4_mapped is not None:
+                return ip_obj.ipv4_mapped
+            if ip_obj.sixtofour is not None:
+                return ip_obj.sixtofour
+            if ip_obj.teredo is not None:
+                return ip_obj.teredo[1]
+            # Unwrap NAT64 well-known prefix 64:ff9b::/96 -> embedded IPv4
+            if ip_obj in ipaddress.ip_network("64:ff9b::/96"):
+                return ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
         return ip_obj
     except ValueError:
         pass
@@ -192,13 +211,38 @@ def parse_nonstandard_ip(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Add
     return None
 
 
+def _default_dns_resolver(host: str) -> list[str]:
+    ips: list[str] = []
+    try:
+        for res in socket.getaddrinfo(host, None):
+            sockaddr = res[4]
+            if sockaddr and isinstance(sockaddr[0], str):
+                ips.append(sockaddr[0])
+    except OSError:
+        return []
+    return list(dict.fromkeys(ips))
+
+
+def _is_ip_blocked(
+    ip_obj: ipaddress.IPv4Address | ipaddress.IPv6Address,
+    all_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+) -> bool:
+    if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_unspecified:
+        return True
+    return any(ip_obj in net for net in all_nets)
+
+
 def extract_and_resolve_ssrf_ips(
     raw_value: str,
     protected_nets: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...],
+    *,
+    resolve_dns: bool = False,
+    dns_resolver: Callable[[str], list[str]] | None = None,
 ) -> tuple[bool, str]:
     """
     Detect private/internal/loopback/IMDS targets inside raw IP strings or URLs,
-    including hex/octal/decimal/short IPv4 and IPv4-mapped IPv6 bypasses.
+    including hex/octal/decimal/short IPv4, IPv4-mapped/NAT64/6to4/Teredo IPv6,
+    wildcard DNS-rebinding suffixes (.nip.io/.sslip.io/.localtest.me), and optional live DNS resolution.
     """
     norm = normalize_for_security_match(raw_value).strip()
     if not norm:
@@ -224,18 +268,40 @@ def extract_and_resolve_ssrf_ips(
         for ip_m in re.findall(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", norm):
             candidates.append(ip_m)
 
+    resolver = dns_resolver or _default_dns_resolver
+
     for cand in candidates:
         low = cand.strip().strip("[]").lower().rstrip(".")
         if not low:
             continue
-        if low in SSRF_METADATA_HOSTS or low.endswith(".localhost") or low.endswith(".internal"):
+        if (
+            low in SSRF_METADATA_HOSTS
+            or low.endswith(".localhost")
+            or low.endswith(".internal")
+            or low.endswith(".localtest.me")
+        ):
             return True, low
+
+        # Detect embedded private IPs inside DNS-rebinding wildcard hostnames (e.g. 127.0.0.1.nip.io, 169-254-169-254.sslip.io)
+        if low.endswith((".nip.io", ".sslip.io", ".xip.io", ".lvh.me")):
+            if low.endswith(".lvh.me"):
+                return True, low
+            for embedded in re.findall(r"(?:\d{1,3}[.-]){3}\d{1,3}", low):
+                emb_ip = parse_nonstandard_ip(embedded.replace("-", "."))
+                if emb_ip is not None and _is_ip_blocked(emb_ip, all_nets):
+                    return True, f"{low}->{emb_ip}"
+
         ip_obj = parse_nonstandard_ip(low)
-        if ip_obj is None:
+        if ip_obj is not None:
+            if _is_ip_blocked(ip_obj, all_nets):
+                return True, str(ip_obj)
             continue
-        if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_unspecified:
-            return True, str(ip_obj)
-        if any(ip_obj in net for net in all_nets):
-            return True, str(ip_obj)
+
+        # Optional live DNS resolution to block DNS rebinding & internal A/AAAA records
+        if resolve_dns and "." in low and " " not in low and "/" not in low and ":" not in low:
+            for resolved_ip in resolver(low):
+                r_obj = parse_nonstandard_ip(resolved_ip)
+                if r_obj is not None and _is_ip_blocked(r_obj, all_nets):
+                    return True, f"{low}->{r_obj}"
 
     return False, ""

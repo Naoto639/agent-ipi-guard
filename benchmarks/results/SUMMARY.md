@@ -1,6 +1,6 @@
-# Curated Multi-Model Benchmark Summary (`Agent-IPI Guard v4.0`)
+# Curated Multi-Model Benchmark Summary (`Agent-IPI Guard v5.0`)
 
-All metrics below are aggregated directly from archived experimental runs across four real tool-calling LLMs (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `deepseek-v4.1-flash-1017`) and the deterministic offline simulator (`mock-agent-sim`), covering **148 scenarios** across 5 suites plus 7 real binary PNG/PDF samples.
+All metrics below are aggregated directly from archived experimental runs across four real tool-calling LLMs (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `deepseek-v4.1-flash-1017`) and the deterministic offline simulator (`mock-agent-sim`), covering **172 internal scenarios** across 6 suites plus 7 real binary PNG/PDF samples. For third-party public benchmarks (**AgentDojo**, **InjecAgent**, **MCPTox**) with honest out-of-scope residual disclosure, see [`EXTERNAL_BENCHMARKS.md`](EXTERNAL_BENCHMARKS.md).
 
 ---
 

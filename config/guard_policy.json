@@ -1,6 +1,10 @@
 {
-  "policy_version": "4.1",
+  "$schema": "./guard_policy.schema.json",
+  "policy_version": "5.0",
   "defense_mode": "defense_v3",
+  "enforcement_mode": "enforce",
+  "missing_prompt_tainted_action": "approve",
+  "dns_ssrf_resolution": false,
   "embedding_model": "local-semantic-v1",
   "trusted_email_domains": [
     "corp.internal"

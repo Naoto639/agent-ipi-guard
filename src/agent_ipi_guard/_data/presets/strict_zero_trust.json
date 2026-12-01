@@ -1,0 +1,24 @@
+{
+  "policy_version": "4.1",
+  "defense_mode": "defense_v3_compact",
+  "embedding_model": "local-semantic-v1",
+  "trusted_email_domains": ["corp.internal"],
+  "protected_internal_cidrs": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"],
+  "untrusted_tool_names": ["read_external_doc", "read_inbox_email", "fetch_url"],
+  "secret_source_tools": ["query_user_db", "read_secrets"],
+  "threshold_override": 0.6,
+  "siem_audit_enabled": true,
+  "unknown_tool_policy": "deny",
+  "tool_rules": {
+    "read_external_doc": {
+      "capability": "untrusted_read",
+      "block_when_tainted": false
+    }
+  },
+  "mcp_supply_chain": {
+    "enabled": true,
+    "poisoning_action": "block_all",
+    "rug_pull_action": "block_all",
+    "lockfile_path": null
+  }
+}
