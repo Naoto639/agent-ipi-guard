@@ -4,14 +4,17 @@
 
 | Command | Purpose |
 | :--- | :--- |
-| `ipi-guard ui` | Launch unified FastAPI backend + embedded React+TS Security Control Plane (`http://127.0.0.1:8765`) |
-| `ipi-guard gateway` | Run production HTTP MCP gateway (`--upstream demo\|http\|stdio`, `--api-key`, `--siem-log`) |
+| `ipi-guard ui` | Launch unified FastAPI backend + embedded React+TS Control Plane (`--mcp-config`, `--store`, `--api-key`) |
+| `ipi-guard gateway` | Run production Streamable HTTP (`/mcp`) & JSON-RPC MCP gateway (`--upstream demo\|http\|stdio\|multi`, `--mcp-config`, `--store`, `--api-key`, `--siem-log`) |
 | `ipi-guard proxy` | Run transparent stdio JSON-RPC 2.0 MCP security proxy (`--downstream-cmd ...`) |
+| `ipi-guard scan` | Zero-config MCP config scanner for Claude Desktop / Cursor / VS Code / Claude Code (`--format text\|json\|sarif`, `--live`, `--fail-on-high`) |
+| `ipi-guard wrap` | One-command wrap of all stdio servers inside an `mcp.json` behind `ipi-guard proxy` |
+| `ipi-guard hook` | Native Claude Code / Cursor `PreToolUse` (`allow`/`ask`/`deny`) & `PostToolUse` hook (`pre-tool`, `post-tool`, `print-config`) |
 | `ipi-guard eval` | Run single-case or batch benchmark comparison (`--mode mock\|real`, `--dataset`, `--compare`) |
 | `ipi-guard workflow` | Run multi-turn async workflow and cross-modal AI worm benchmarks |
 | `ipi-guard bench-http` | Run local multi-session HTTP MCP gateway concurrency benchmark (`C=1/8/16/32`) |
 | `ipi-guard check` | Probe `.env` OpenAI-compatible LLM connectivity & Function Calling support |
-| `ipi-guard doctor` | Inspect installation health, optional extras, datasets, neural weights, and UI bundle |
+| `ipi-guard doctor` | Inspect installation health, bundled wheel policy/presets/schema, optional extras, and UI bundle |
 
 ## 2. Core Python SDK (`agent_ipi_guard`)
 
@@ -23,16 +26,26 @@
   - `.guard_tool_result(tool_name, raw_result, source_id="", source_tainted=None) -> str`
   - `.guard_assistant_reply(raw_reply) -> tuple[str, list[str]]`
   - `.export_siem_jsonl(path) -> Path`
-- Framework adapters: `LangChainGuardTool`, `wrap_langchain_tools`, `LangChainGuardCallbackHandler`, `OpenAIFunctionDispatcher`.
+- Framework adapters (all zero third-party core dependencies):
+  - **FastMCP / Official `mcp` SDK**: `protect_mcp_server(mcp, guard)`
+  - **OpenAI Agents SDK**: `OpenAIAgentsGuardHooks` (`on_agent_start` / `on_tool_start` / `on_tool_end` / `output_guardrail`)
+  - **LangGraph**: `LangGraphGuardToolNode` (sync `invoke` & async `ainvoke`)
+  - **PydanticAI**: `PydanticAIGuardToolset` (preserves leading `RunContext` dependency parameter)
+  - **LangChain & OpenAI Function Calling**: `LangChainGuardTool`, `wrap_langchain_tools`, `LangChainGuardCallbackHandler`, `OpenAIFunctionDispatcher`
 
 ## 3. MCP JSON-RPC 2.0 & FastAPI Control Plane Endpoints
 
 | Method & Path | Description |
 | :--- | :--- |
-| `GET /health` | Liveness & upstream connectivity status |
-| `GET /metrics` | Real-time gateway telemetry (active sessions, evictions, allowed/blocked calls by layer) |
-| `POST /mcp/jsonrpc` | Multi-session MCP JSON-RPC 2.0 proxy (`X-Session-Id`, optional `X-API-Key` / `Authorization: Bearer`) |
-| `GET /api/bootstrap` | Load all 5 benchmark suites, binary samples, archived reports, and gateway status |
+| `GET /health` | Liveness, enforcement mode, pending HITL count, upstream status & non-loopback unauthenticated warning |
+| `GET /metrics` | Standard Prometheus exposition (`text/plain; version=0.0.4`, or JSON with `?format=json` / `GET /api/metrics.json`) |
+| `POST / GET / DELETE /mcp` | Modern MCP **Streamable HTTP** transport (`Mcp-Session-Id`, SSE negotiation, `X-IPI-Taint-Context` HMAC, `X-IPI-Approval-Token`) |
+| `POST /mcp/jsonrpc` | Backward-compatible multi-session MCP JSON-RPC 2.0 proxy (`X-Session-Id`, `X-IPI-Taint-Context`, `X-IPI-Approval-Token`) |
+| `GET /api/policy/schema` | Draft 2020-12 JSON Schema (`guard_policy.schema.json`) for IDE policy editing |
+| `GET /api/gateway/approvals` | List HITL approval tickets (`?status=pending\|approved\|denied`) |
+| `POST /api/gateway/approvals/{id}/resolve` | Approve (one-shot or TTL tool-scoped) or deny a pending HITL ticket |
+| `POST /api/gateway/probe-hitl` | Replay a live missing-`user_prompt` tainted MCP call into the HITL approval queue |
+| `GET /api/bootstrap` | Load all 6 benchmark suites, binary samples, archived reports, presets, and gateway status |
 | `POST /api/run_case` | Execute single-case attack/defense comparison (`target` vs `baseline`) |
 | `POST /api/run_workflow` | Execute multi-turn or cross-modal two-hop AI worm scenario |
 | `POST /api/sandbox/inspect-text` | Live L1–L5 inspection for raw HTML/DOM/PDF/OCR text + simulated tool call |

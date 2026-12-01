@@ -26,13 +26,13 @@ To keep the core defense SDK strictly **zero third-party dependency** and preven
 
 ```mermaid
 flowchart TD
-    CORE["core/ (models, policy, logging, env, http_client)"]
-    DEF["defense/ (gateway, multimodal, embeddings)"]
-    SDK["sdk/ (AgentIPIGuard, LangChain/OpenAI adapters)"]
-    MCP["mcp/ (MCPGuardProxy, pluggable upstreams, SessionGatewayManager)"]
-    BENCH["benchmark/ (sandbox, clients, runner, workflow, reporting)"]
-    SRV["server/ (Unified FastAPI control plane + embedded React SPA)"]
-    CLI["cli.py (ipi-guard entrypoint)"]
+    CORE["core/ (models, policy, telemetry, logging, env, http_client)"]
+    DEF["defense/ (layer1..5, parsers, normalizer, multimodal, policy_engine, embeddings, gateway)"]
+    SDK["sdk/ (AgentIPIGuard, FastMCP / OpenAI Agents / LangGraph / PydanticAI / LangChain adapters)"]
+    MCP["mcp/ (MCPGuardProxy, supply_chain, MultiServerMcpUpstream, scanner, hooks, store, gateway)"]
+    BENCH["benchmark/ (sandbox, clients, runner, workflow, reporting) + external/ (AgentDojo, InjecAgent, MCPTox)"]
+    SRV["server/ (Unified FastAPI Streamable HTTP + Control Plane + HITL Queue + React SPA)"]
+    CLI["cli.py (ipi-guard: ui/gateway/proxy/scan/wrap/hook/eval/workflow/bench-http/doctor)"]
 
     CORE --> DEF
     DEF --> SDK
@@ -57,4 +57,8 @@ flowchart TD
 | **Two-Hop Cross-Modal AI Worm** | Poisoned screenshot/PDF summarized into internal ops email/KB, hijacking Hop-2 agent | **L5** Cross-Session Provenance Taint propagation + worm payload scrubbing |
 | **MCP Tool Poisoning & Cross-Server Shadowing** | `<IMPORTANT>` hidden SSH/env theft in `tools/list` description or `inputSchema`; weather tool shadowing `send_email` | **MCP Supply-Chain Guard** recursive schema scan + `quarantine` / `sanitize` / `block_all` |
 | **MCP Rug-Pull Mutation** | Benign tool silently mutates description or appends covert exfil fields after approval | **SHA-256 Tool Pinning** (in-memory & persistent lockfile) + hard `tools/call` quarantine |
-| **Arbitrary 3rd-Party Tool Hijack (SQL/Shell/FS/SSRF)** | Unknown MCP tool `run_bash`, `execute_sql`, `write_file`, `http_fetch` targeting `169.254.169.254` or `~/.ssh` | **UniversalPolicyEngine** zero-config schema auto-classifier + 7 declarative JSON primitives |
+| **Arbitrary 3rd-Party Tool Hijack (SQL/Shell/FS/SSRF)** | Unknown MCP tool `run_bash`, `execute_sql`, `write_file`, `http_fetch`, `send_money` with nested JSON, `%2e%2e%2f` traversal, variable-obfuscated shell, `/*!50000 DROP*/`, `.nip.io`/NAT64/DNS-rebinding SSRF | **UniversalPolicyEngine** + pure-stdlib **POSIX Shell & SQL lexers** + recursive nested-arg walker + path canonicalization + live DNS SSRF |
+| **MCP Sampling Injection & Agentic Runaway Loops** | Malicious MCP server invoking `sampling/createMessage` or triggering 200+ calls / drip-exfiltration | **MCP Sampling Guard** + **`notifications/tools/list_changed` Rug-Pull re-audit** + **Layer5-BudgetGuard** per-session call/egress circuit breaker |
+| **Control-Plane Tampering & HITL Replay** | Unauthenticated `PUT /api/policy` or replaying an approved HITL call infinitely | Centralized fail-closed `secrets.compare_digest` API-key middleware + **one-shot TTL HITL grants** + `X-IPI-Approval-Token` dual-channel |
+
+See [`docs/THREAT_MODEL.md`](THREAT_MODEL.md) for formal trust boundaries, honest out-of-scope residual risks, and competitive comparison.

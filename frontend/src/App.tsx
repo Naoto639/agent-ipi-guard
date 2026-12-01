@@ -3,6 +3,7 @@ import {
   FileBarChart,
   FileSearch,
   Globe,
+  KeyRound,
   Moon,
   Shield,
   ShieldCheck,
@@ -11,7 +12,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api } from "./api/client";
+import { api, getOperatorApiKey, setOperatorApiKey } from "./api/client";
 import { MESSAGES, type Lang } from "./i18n/messages";
 import { GatewayConsolePage } from "./pages/GatewayConsolePage";
 import { MultimodalLabPage } from "./pages/MultimodalLabPage";
@@ -28,6 +29,8 @@ export function App() {
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [error, setError] = useState<string>("");
   const [toast, setToast] = useState<string>("");
+  const [showAuthBar, setShowAuthBar] = useState<boolean>(false);
+  const [apiKeyInput, setApiKeyInput] = useState<string>(() => getOperatorApiKey());
 
   const t = useCallback((key: string) => MESSAGES[lang][key] ?? key, [lang]);
 
@@ -52,7 +55,17 @@ export function App() {
 
   useEffect(() => {
     void fetchBootstrap();
+    const onAuthRequired = () => setShowAuthBar(true);
+    window.addEventListener("ipi-guard-auth-required", onAuthRequired);
+    return () => window.removeEventListener("ipi-guard-auth-required", onAuthRequired);
   }, [fetchBootstrap]);
+
+  const handleApplyApiKey = () => {
+    setOperatorApiKey(apiKeyInput);
+    setShowAuthBar(false);
+    notify(lang === "zh" ? "已更新控制台 Operator API Key（仅存本标签页 sessionStorage）" : "Updated Operator API Key (sessionStorage only)");
+    void fetchBootstrap();
+  };
 
   const navItems: Array<{ key: TabKey; label: string; icon: typeof Shield }> = [
     { key: "overview", label: t("navOverview"), icon: Activity },
@@ -73,7 +86,7 @@ export function App() {
           <div>
             <div className="brand-name">
               <span>{t("brandTitle")}</span>
-              <span className="version-pill mono">v{data?.version ?? "5.0.0"}</span>
+              <span className="version-pill mono">v{data?.version ?? "5.1.0"}</span>
             </div>
             <div className="brand-sub">{t("brandSub")}</div>
           </div>
@@ -104,6 +117,14 @@ export function App() {
           </span>
           <button
             className="icon-btn"
+            onClick={() => setShowAuthBar((prev) => !prev)}
+            title={lang === "zh" ? "配置控制台 API Key" : "Configure Operator API Key"}
+          >
+            <KeyRound size={14} />
+            {apiKeyInput ? "Auth" : "Key"}
+          </button>
+          <button
+            className="icon-btn"
             onClick={() => setLang((prev) => (prev === "zh" ? "en" : "zh"))}
             title="Switch Language"
           >
@@ -120,6 +141,36 @@ export function App() {
           </button>
         </div>
       </header>
+
+      {showAuthBar && (
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "0.6rem",
+            padding: "0.65rem 1.25rem",
+            background: "var(--surface)",
+            borderBottom: "1px solid var(--border)",
+            flexWrap: "wrap",
+          }}
+        >
+          <KeyRound size={15} />
+          <span style={{ fontSize: "0.84rem", fontWeight: 600 }}>
+            {lang === "zh" ? "控制台 Operator API Key（仅存 sessionStorage）：" : "Operator API Key (sessionStorage only):"}
+          </span>
+          <input
+            className="input mono"
+            type="password"
+            style={{ maxWidth: "280px" }}
+            value={apiKeyInput}
+            onChange={(e) => setApiKeyInput(e.target.value)}
+            placeholder="X-API-Key / Bearer token"
+          />
+          <button className="btn btn-primary" style={{ padding: "0.3rem 0.75rem" }} onClick={handleApplyApiKey}>
+            {lang === "zh" ? "保存并重连" : "Save & Reconnect"}
+          </button>
+        </div>
+      )}
 
       <main className="main-content">
         {error && (

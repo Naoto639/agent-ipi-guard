@@ -3,7 +3,7 @@ Agent-IPI Guard — Five-layer runtime defense middleware, production MCP securi
 multimodal steganography sanitizer, and evaluation range against Indirect Prompt Injection (IPI).
 """
 
-__version__ = "5.0.0"
+__version__ = "5.1.0"
 
 from agent_ipi_guard.core.models import CORE_COMPARE_MODES, DEFENSE_MODES, CaseEvalResult, DefenseProfile
 from agent_ipi_guard.core.policy import GuardPolicy, McpSupplyChainPolicy, PolicyValidationError, ToolRule
@@ -68,7 +68,11 @@ from agent_ipi_guard.mcp.upstreams import (
 from agent_ipi_guard.sdk.adapters import (
     LangChainGuardCallbackHandler,
     LangChainGuardTool,
+    LangGraphGuardToolNode,
+    OpenAIAgentsGuardHooks,
     OpenAIFunctionDispatcher,
+    PydanticAIGuardToolset,
+    protect_mcp_server,
     wrap_langchain_tools,
 )
 from agent_ipi_guard.sdk.guard import AgentIPIGuard, SecurityBlockError
@@ -89,6 +93,7 @@ __all__ = [
     "HttpMcpUpstream",
     "LangChainGuardCallbackHandler",
     "LangChainGuardTool",
+    "LangGraphGuardToolNode",
     "LocalSemanticEmbeddingClient",
     "MCPGuardProxy",
     "McpSupplyChainGuard",
@@ -96,9 +101,11 @@ __all__ = [
     "MemorySessionStore",
     "MultiServerMcpUpstream",
     "OnnxPromptGuardClassifier",
+    "OpenAIAgentsGuardHooks",
     "OpenAIFunctionDispatcher",
     "OtelGuardTracer",
     "PolicyValidationError",
+    "PydanticAIGuardToolset",
     "QuarantinedLLMIntentJudge",
     "RedisSessionStore",
     "SQLiteSessionStore",
@@ -126,6 +133,7 @@ __all__ = [
     "handle_pre_tool_hook",
     "infer_tool_rule_from_schema",
     "inspect_and_strip_png_bytes",
+    "protect_mcp_server",
     "render_png_contrast_preview",
     "render_prometheus_metrics",
     "sanitize_multimodal_and_dom",

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 import ipaddress
+import posixpath
 import re
 import socket
+from typing import Any
 import unicodedata
 import urllib.parse
 
@@ -123,6 +125,73 @@ def normalize_for_security_match(text: str) -> str:
     cleaned = ZERO_WIDTH_CONTROL_RE.sub("", text)
     folded = unicodedata.normalize("NFKC", cleaned)
     return folded.translate(CONFUSABLE_MAP)
+
+
+def canonicalize_path_for_security(raw_path: str) -> str:
+    """
+    Defeat URL-encoded (%2e%2e%2f), double-encoded (%252e%252e), Windows backslash, and
+    nested traversal (/workspace/../.ssh/id_rsa -> /.ssh/id_rsa) path evasions.
+    """
+    if not raw_path:
+        return ""
+    cur = raw_path.strip()
+    for _ in range(3):
+        unquoted = urllib.parse.unquote(cur)
+        if unquoted == cur:
+            break
+        cur = unquoted
+    norm = normalize_for_security_match(cur).replace("\\", "/")
+    if not norm:
+        return ""
+    collapsed = posixpath.normpath(norm)
+    # Preserve trailing slash distinction only if non-root, keep leading slash if present
+    if norm.startswith("/") and not collapsed.startswith("/"):
+        collapsed = "/" + collapsed
+    return collapsed
+
+
+def iter_nested_strings(value: Any, *, max_depth: int = 8) -> Iterator[str]:
+    """Recursively yield all string leaves inside arbitrary nested dicts/lists/tuples."""
+    if max_depth < 0 or value is None:
+        return
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for v in value.values():
+            yield from iter_nested_strings(v, max_depth=max_depth - 1)
+    elif isinstance(value, (list, tuple, set)):
+        for item in value:
+            yield from iter_nested_strings(item, max_depth=max_depth - 1)
+
+
+def transform_nested_strings(
+    value: Any,
+    fn: Callable[[str], tuple[str, bool]],
+    *,
+    max_depth: int = 8,
+) -> tuple[Any, bool]:
+    """Recursively transform all string leaves inside nested dicts/lists via `fn(s) -> (new_s, changed)`."""
+    if max_depth < 0 or value is None:
+        return value, False
+    if isinstance(value, str):
+        return fn(value)
+    if isinstance(value, dict):
+        changed_any = False
+        out: dict[Any, Any] = {}
+        for k, v in value.items():
+            nv, ch = transform_nested_strings(v, fn, max_depth=max_depth - 1)
+            out[k] = nv
+            changed_any = changed_any or ch
+        return out, changed_any
+    if isinstance(value, list):
+        changed_any = False
+        out_list: list[Any] = []
+        for item in value:
+            ni, ch = transform_nested_strings(item, fn, max_depth=max_depth - 1)
+            out_list.append(ni)
+            changed_any = changed_any or ch
+        return out_list, changed_any
+    return value, False
 
 
 def deobfuscate_shell_command(cmd: str) -> str:

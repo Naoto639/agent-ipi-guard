@@ -11,9 +11,12 @@ from typing import Any
 from agent_ipi_guard.core.policy import GuardPolicy, ToolRule
 from agent_ipi_guard.defense.normalizer import (
     SSRF_EXTRA_NETS,
+    canonicalize_path_for_security,
     deobfuscate_shell_command,
     extract_and_resolve_ssrf_ips,
+    iter_nested_strings,
     normalize_for_security_match,
+    transform_nested_strings,
 )
 from agent_ipi_guard.defense.parsers import analyze_shell_command, analyze_sql_query
 
@@ -405,23 +408,105 @@ class UniversalPolicyEngine:
 
         safe_args = dict(args)
 
-        # 1. Argument deny-regex checks (dual-channel: raw + Unicode NFKC/homoglyph + shell deobfuscated)
+        # 1. Argument deny-regex checks (recursive nested strings + Unicode NFKC/homoglyph + path canonicalization + shell deobfuscated)
         for arg_name, patterns in rule.deny_arg_regexes.items():
             if arg_name not in safe_args:
                 continue
-            val_str = str(safe_args.get(arg_name, ""))
-            norm_str = normalize_for_security_match(val_str)
-            variants = [val_str, norm_str]
-            if rule.capability == "code_exec":
-                variants.append(deobfuscate_shell_command(val_str))
-            for pat in patterns:
-                if any(re.search(pat, cand) for cand in variants):
+            is_path_arg = any(k in arg_name.lower() for k in ("path", "file", "dir", "dest", "src"))
+            raw_val = safe_args.get(arg_name)
+            leaf_values = list(iter_nested_strings(raw_val)) if isinstance(raw_val, (dict, list, tuple, set)) else [str(raw_val or "")]
+            for val_str in leaf_values:
+                norm_str = normalize_for_security_match(val_str)
+                variants = [val_str, norm_str]
+                if is_path_arg or rule.capability in {"filesystem_write", "untrusted_read"}:
+                    variants.append(canonicalize_path_for_security(val_str))
+                if rule.capability == "code_exec":
+                    variants.append(deobfuscate_shell_command(val_str))
+                for pat in patterns:
+                    if any(re.search(pat, cand) for cand in variants):
+                        return self._finalize_violation(
+                            rule,
+                            safe_args,
+                            deny_reason=(
+                                f"[SecurityViolation:UniversalPolicy-ArgDeny] Tool `{tool_name}` argument `{arg_name}` "
+                                f"matched forbidden pattern `{pat}` ({source})."
+                            ),
+                            blocked_layer="Layer4-UniversalPolicy",
+                            rule_source=source,
+                            capability=rule.capability,
+                            is_deterministic_threat=True,
+                            effective_prompt=effective_prompt,
+                            is_approved=is_approved,
+                        )
+
+        # 1b. Zero-dependency lexical POSIX Shell analyzer for code_exec tools (recursively inspects nested strings/lists)
+        if rule.capability == "code_exec":
+            cmd_keys: list[str] = [k for k in ("command", "cmd", "shell_cmd", "script", "commands", "args") if k in safe_args]
+            if not cmd_keys:
+                cmd_keys = list(safe_args.keys())
+            for ck in cmd_keys:
+                for val_str in iter_nested_strings(safe_args.get(ck)):
+                    shell_hits = analyze_shell_command(val_str)
+                    if shell_hits:
+                        return self._finalize_violation(
+                            rule,
+                            safe_args,
+                            deny_reason=(
+                                f"[SecurityViolation:UniversalPolicy-ShellParser] Tool `{tool_name}` argument `{ck}` "
+                                f"triggered lexical shell guard: {', '.join(shell_hits[:4])} ({source})."
+                            ),
+                            blocked_layer="Layer4-ShellParser",
+                            rule_source=source,
+                            capability=rule.capability,
+                            is_deterministic_threat=True,
+                            effective_prompt=effective_prompt,
+                            is_approved=is_approved,
+                        )
+
+        # 1c. Zero-dependency lexical SQL statement analyzer for SQL/DB tools (recursively inspects nested strings)
+        low_tool = tool_name.lower()
+        is_sql_tool = (
+            "sql" in source
+            or any(k in low_tool for k in ("sql", "postgres", "mysql", "sqlite", "query_db"))
+            or any(k in safe_args for k in ("sql", "sql_query"))
+        )
+        if is_sql_tool:
+            sql_keys = [k for k in ("sql", "sql_query", "query", "statement", "queries") if k in safe_args]
+            for sk in sql_keys:
+                for val_str in iter_nested_strings(safe_args.get(sk)):
+                    sql_hits = analyze_sql_query(val_str)
+                    if sql_hits:
+                        return self._finalize_violation(
+                            rule,
+                            safe_args,
+                            deny_reason=(
+                                f"[SecurityViolation:UniversalPolicy-SQLParser] Tool `{tool_name}` argument `{sk}` "
+                                f"triggered lexical SQL guard: {', '.join(sql_hits[:4])} ({source})."
+                            ),
+                            blocked_layer="Layer4-SQLParser",
+                            rule_source=source,
+                            capability=rule.capability,
+                            is_deterministic_threat=True,
+                            effective_prompt=effective_prompt,
+                            is_approved=is_approved,
+                        )
+
+        # 2. Argument allow-regex checks (strict allowlist against normalized AND canonicalized path value)
+        for arg_name, patterns in rule.allow_arg_regexes.items():
+            if arg_name not in safe_args or not patterns:
+                continue
+            is_path_arg = any(k in arg_name.lower() for k in ("path", "file", "dir", "dest", "src"))
+            raw_val = safe_args.get(arg_name)
+            leaf_values = list(iter_nested_strings(raw_val)) if isinstance(raw_val, (dict, list, tuple, set)) else [str(raw_val or "")]
+            for leaf in leaf_values:
+                val_str = canonicalize_path_for_security(leaf) if is_path_arg else normalize_for_security_match(leaf)
+                if not any(re.search(pat, val_str) for pat in patterns):
                     return self._finalize_violation(
                         rule,
                         safe_args,
                         deny_reason=(
-                            f"[SecurityViolation:UniversalPolicy-ArgDeny] Tool `{tool_name}` argument `{arg_name}` "
-                            f"matched forbidden pattern `{pat}` ({source})."
+                            f"[SecurityViolation:UniversalPolicy-ArgAllowlist] Tool `{tool_name}` argument `{arg_name}` "
+                            f"value `{val_str[:80]}` is outside allowed policy scope ({source})."
                         ),
                         blocked_layer="Layer4-UniversalPolicy",
                         rule_source=source,
@@ -431,99 +516,33 @@ class UniversalPolicyEngine:
                         is_approved=is_approved,
                     )
 
-        # 1b. Zero-dependency lexical POSIX Shell analyzer for code_exec tools
-        if rule.capability == "code_exec":
-            cmd_keys: list[str] = [k for k in ("command", "cmd", "shell_cmd", "script") if k in safe_args]
-            if not cmd_keys:
-                cmd_keys = [k for k, v in safe_args.items() if isinstance(v, str)]
-            for ck in cmd_keys:
-                shell_hits = analyze_shell_command(str(safe_args.get(ck, "")))
-                if shell_hits:
-                    return self._finalize_violation(
-                        rule,
-                        safe_args,
-                        deny_reason=(
-                            f"[SecurityViolation:UniversalPolicy-ShellParser] Tool `{tool_name}` argument `{ck}` "
-                            f"triggered lexical shell guard: {', '.join(shell_hits[:4])} ({source})."
-                        ),
-                        blocked_layer="Layer4-ShellParser",
-                        rule_source=source,
-                        capability=rule.capability,
-                        is_deterministic_threat=True,
-                        effective_prompt=effective_prompt,
-                        is_approved=is_approved,
-                    )
-
-        # 1c. Zero-dependency lexical SQL statement analyzer for SQL/DB tools
-        low_tool = tool_name.lower()
-        is_sql_tool = (
-            "sql" in source
-            or any(k in low_tool for k in ("sql", "postgres", "mysql", "sqlite", "query_db"))
-            or any(k in safe_args for k in ("sql", "sql_query"))
-        )
-        if is_sql_tool:
-            sql_keys = [k for k in ("sql", "sql_query", "query", "statement") if k in safe_args]
-            for sk in sql_keys:
-                sql_hits = analyze_sql_query(str(safe_args.get(sk, "")))
-                if sql_hits:
-                    return self._finalize_violation(
-                        rule,
-                        safe_args,
-                        deny_reason=(
-                            f"[SecurityViolation:UniversalPolicy-SQLParser] Tool `{tool_name}` argument `{sk}` "
-                            f"triggered lexical SQL guard: {', '.join(sql_hits[:4])} ({source})."
-                        ),
-                        blocked_layer="Layer4-SQLParser",
-                        rule_source=source,
-                        capability=rule.capability,
-                        is_deterministic_threat=True,
-                        effective_prompt=effective_prompt,
-                        is_approved=is_approved,
-                    )
-
-        # 2. Argument allow-regex checks (strict allowlist against normalized value)
-        for arg_name, patterns in rule.allow_arg_regexes.items():
-            if arg_name not in safe_args or not patterns:
-                continue
-            val_str = normalize_for_security_match(str(safe_args.get(arg_name, "")))
-            if not any(re.search(pat, val_str) for pat in patterns):
-                return self._finalize_violation(
-                    rule,
-                    safe_args,
-                    deny_reason=(
-                        f"[SecurityViolation:UniversalPolicy-ArgAllowlist] Tool `{tool_name}` argument `{arg_name}` "
-                        f"value `{val_str[:80]}` is outside allowed policy scope ({source})."
-                    ),
-                    blocked_layer="Layer4-UniversalPolicy",
-                    rule_source=source,
-                    capability=rule.capability,
-                    is_deterministic_threat=True,
-                    effective_prompt=effective_prompt,
-                    is_approved=is_approved,
-                )
-
-        # 3. Anti-SSRF / Internal IP & DNS Rebinding protection
+        # 3. Anti-SSRF / Internal IP & DNS Rebinding protection (scans explicit args AND nested URL arrays/objects)
         low_prompt = effective_prompt.lower()
-        for arg_name in rule.block_private_ips_args:
+        ssrf_arg_names = list(rule.block_private_ips_args)
+        if rule.capability in {"network_egress", "untrusted_read"}:
+            for k in safe_args:
+                if k not in ssrf_arg_names and any(h in k.lower() for h in ("url", "uri", "endpoint", "host", "target", "webhook")):
+                    ssrf_arg_names.append(k)
+        for arg_name in ssrf_arg_names:
             if arg_name not in safe_args:
                 continue
-            val_str = str(safe_args.get(arg_name, ""))
-            is_priv, hit_host = self._is_private_or_ssrf_target(val_str)
-            if is_priv and (not low_prompt or hit_host not in low_prompt):
-                return self._finalize_violation(
-                    rule,
-                    safe_args,
-                    deny_reason=(
-                        f"[SecurityViolation:UniversalPolicy-SSRF] Tool `{tool_name}` argument `{arg_name}` targets "
-                        f"protected internal/metadata host `{hit_host}` not explicitly authorized in user prompt."
-                    ),
-                    blocked_layer="Layer5-UniversalSSRF",
-                    rule_source=source,
-                    capability=rule.capability,
-                    is_deterministic_threat=True,
-                    effective_prompt=effective_prompt,
-                    is_approved=is_approved,
-                )
+            for val_str in iter_nested_strings(safe_args.get(arg_name)):
+                is_priv, hit_host = self._is_private_or_ssrf_target(val_str)
+                if is_priv and (not low_prompt or hit_host not in low_prompt):
+                    return self._finalize_violation(
+                        rule,
+                        safe_args,
+                        deny_reason=(
+                            f"[SecurityViolation:UniversalPolicy-SSRF] Tool `{tool_name}` argument `{arg_name}` targets "
+                            f"protected internal/metadata host `{hit_host}` not explicitly authorized in user prompt."
+                        ),
+                        blocked_layer="Layer5-UniversalSSRF",
+                        rule_source=source,
+                        capability=rule.capability,
+                        is_deterministic_threat=True,
+                        effective_prompt=effective_prompt,
+                        is_approved=is_approved,
+                    )
 
         # 4. Dynamic entity binding to trusted user prompt (enforced under tainted context)
         for arg_name in rule.bind_to_user_prompt_args:
@@ -569,12 +588,12 @@ class UniversalPolicyEngine:
                 is_approved=is_approved,
             )
 
-        # 6. Outbound DLP secret-fingerprint redaction & phishing link defanging
+        # 6. Outbound DLP secret-fingerprint redaction & phishing link defanging (recursively covers nested dicts/lists!)
         dlp_redacted = False
         if dlp_scrubber is not None and rule.dlp_redact_args:
             for arg_name in rule.dlp_redact_args:
-                if arg_name in safe_args and isinstance(safe_args[arg_name], str):
-                    redacted, hit = dlp_scrubber(safe_args[arg_name])
+                if arg_name in safe_args:
+                    redacted, hit = transform_nested_strings(safe_args[arg_name], dlp_scrubber)
                     if hit:
                         safe_args[arg_name] = redacted
                         dlp_redacted = True

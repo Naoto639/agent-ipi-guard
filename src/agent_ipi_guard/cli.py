@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import threading
@@ -76,9 +77,11 @@ def _cmd_ui(args: argparse.Namespace) -> int:
         siem_log_path=args.siem_log or None,
         session_store=store,
     )
-    app = create_app(gateway_manager=manager, api_key=args.api_key or None, enable_ui=True)
+    app = create_app(gateway_manager=manager, api_key=args.api_key or None, bind_host=args.host, enable_ui=True)
     url = f"http://{args.host}:{args.port}/"
     print(f"Agent-IPI Guard v{__version__} Control Plane + MCP Gateway listening at {url}")
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not (args.api_key or os.getenv("IPI_GUARD_API_KEY")):
+        print("  [SECURITY WARNING] Bound to non-loopback host without --api-key / IPI_GUARD_API_KEY!")
     print(f"  - Defense Mode : {policy.defense_mode}")
     print(f"  - Upstream     : {upstream.describe()}")
     print(f"  - OpenAPI Docs : {url}docs")
@@ -120,8 +123,10 @@ def _cmd_gateway(args: argparse.Namespace) -> int:
         siem_log_path=args.siem_log or None,
         session_store=store,
     )
-    app = create_app(gateway_manager=manager, api_key=args.api_key or None, enable_ui=args.with_ui)
+    app = create_app(gateway_manager=manager, api_key=args.api_key or None, bind_host=args.host, enable_ui=args.with_ui)
     print(f"Agent-IPI Guard MCP HTTP Gateway v{__version__} -> http://{args.host}:{args.port}/mcp (Streamable HTTP) & /mcp/jsonrpc")
+    if args.host not in ("127.0.0.1", "localhost", "::1") and not (args.api_key or os.getenv("IPI_GUARD_API_KEY")):
+        print("  [SECURITY WARNING] Bound to non-loopback host without --api-key / IPI_GUARD_API_KEY!")
     try:
         uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     finally:

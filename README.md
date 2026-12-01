@@ -22,7 +22,7 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 
 **Agent-IPI Guard** places a deterministic, sub-millisecond **5-layer security boundary outside the LLM**—available simultaneously as:
 
-1. **Zero-Dependency Python SDK** (`AgentIPIGuard`): 3-line sync & `async def` tool decorator (`@guard.protect_tool`), strict Policy-as-Code (`GuardPolicy`), LangChain & OpenAI tool-calling adapters, and SIEM JSONL audit export.
+1. **Zero-Dependency Python SDK & Modern Agent Framework Adapters (`AgentIPIGuard`)**: 3-line sync & `async def` tool decorator (`@guard.protect_tool`), strict Policy-as-Code (`GuardPolicy` + `guard_policy.schema.json`), zero-dep adapters for **FastMCP / official `mcp` SDK**, **OpenAI Agents SDK**, **LangGraph**, **PydanticAI**, **LangChain**, and OpenAI Function Calling, plus SIEM JSONL audit export.
 2. **Production MCP Streamable HTTP Gateway, Multi-Server Multiplexer & Supply-Chain Guard**: Transparent JSON-RPC 2.0 + modern **Streamable HTTP (`POST/GET/DELETE /mcp` + SSE)** over `stdio`, single HTTP, or **multi-server `mcp.json` multiplexer** (shared cross-server taint & cross-server Tool Shadowing protection), **MCP Tool Poisoning & SHA-256 Rug-Pull pinning**, **three-mode governance (`enforce` / `audit` / `approve` HITL queue)**, SQLite/Redis session stores, Prometheus `/metrics`, optional OTel tracing, and signed `X-IPI-Taint-Context` HMAC cross-agent headers.
 3. **Zero-Config MCP Scanner (`ipi-guard scan`), `wrap`, & Native IDE Hooks**: Auto-discover and audit Claude Desktop / Cursor / VS Code / Claude Code MCP configs with **SARIF 2.1.0** export (plus reusable GitHub Action & `npx agent-ipi-guard` launcher), wrap existing configs in one command, or run native **Claude Code / Cursor `PreToolUse` & `PostToolUse` Hooks** (`allow` / `ask` HITL / `deny`).
 4. **Hardened Zero-Dep Defense Kernel & Real Binary Multimodal Sanitizer**: Tool-agnostic Layer 3 intent alignment + pure-stdlib **POSIX Shell & SQL lexical analyzers** + wildcard/NAT64/live-DNS SSRF guard + automatic AWS/GitHub/LLM/JWT/high-entropy DLP + real binary PNG/PDF stego scrubbing (including live MCP `type="image"` responses) at **0.0% FPR**.
@@ -37,6 +37,10 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 | ![Overview Dark EN](docs/assets/01_overview_dark_en.png) | ![Multimodal PNG Stego Reveal](docs/assets/02_multimodal_stego_reveal.png) |
 | **MCP Tool Poisoning & SHA-256 Rug-Pull Quarantine** | **Side-by-Side Single-Case Forensics (Light ZH · `ATK-01`)** |
 | ![MCP Supply-Chain Guard](docs/assets/03_mcp_supply_chain_dark_en.png) | ![Playground ATK-01 Comparison](docs/assets/04_playground_atk01_light_zh.png) |
+
+**v5.1 Live HITL Approval Queue (`PENDING` + `APPROVED` One-Shot Token · Streamable HTTP `/mcp` · Prometheus `/metrics`)**:
+
+![v5.1 Live HITL Approval Queue](docs/assets/05_hitl_approval_and_hooks.png)
 
 ---
 

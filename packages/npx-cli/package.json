@@ -1,6 +1,6 @@
 {
   "name": "agent-ipi-guard",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "description": "Zero-config launcher for Agent-IPI Guard — 5-layer runtime IPI firewall, Streamable HTTP & Multi-Server MCP proxy, SARIF scanner, and Claude Code/Cursor Hooks.",
   "license": "Apache-2.0",
   "type": "module",

@@ -125,6 +125,12 @@ class DefenseGateway:
         self.taint_sources: list[str] = []
         self.modality_taint_tags: list[str] = []
         self.approved_call_keys: set[str] = set()
+        # key -> {"expires_at": float, "one_shot": bool, "token": str}
+        self.approved_grants: dict[str, dict[str, Any]] = {}
+        # Per-session anti-DoS & drip-exfiltration runtime budget counters
+        self.session_call_count: int = 0
+        self.session_high_risk_call_count: int = 0
+        self.session_egress_bytes: int = 0
 
     @staticmethod
     def canonical_call_key(tool_name: str, args: dict[str, Any] | None = None) -> str:
@@ -134,17 +140,77 @@ class DefenseGateway:
         payload = json.dumps({"tool": tool_name, "args": args}, sort_keys=True, ensure_ascii=False, default=str)
         return f"call:{tool_name}:{hashlib.sha256(payload.encode('utf-8')).hexdigest()[:16]}"
 
-    def approve_call(self, tool_name: str, args: dict[str, Any] | None = None) -> str:
-        """Grant a session-scoped HITL approval for a specific call signature or tool name."""
+    def _prune_expired_grants(self, now: float | None = None) -> None:
+        ts = time.time() if now is None else now
+        expired = [k for k, g in self.approved_grants.items() if float(g.get("expires_at", 0.0)) <= ts]
+        for k in expired:
+            self.approved_grants.pop(k, None)
+            self.approved_call_keys.discard(k)
+
+    def approve_call(
+        self,
+        tool_name: str,
+        args: dict[str, Any] | None = None,
+        *,
+        one_shot: bool | None = None,
+        ttl_sec: float = 300.0,
+        token: str = "",
+    ) -> str:
+        """
+        Grant a session-scoped HITL approval:
+          - Exact `(tool, args)` grants default to `one_shot=True` + `ttl_sec=300` (consumed on first execution).
+          - Tool-wide (`args=None`) grants default to `one_shot=False` + `ttl_sec=300`.
+        """
         key = self.canonical_call_key(tool_name, args)
+        use_one_shot = (args is not None) if one_shot is None else bool(one_shot)
+        expires_at = time.time() + max(1.0, float(ttl_sec))
         self.approved_call_keys.add(key)
+        self.approved_grants[key] = {"expires_at": expires_at, "one_shot": use_one_shot, "token": token}
         return key
 
-    def is_call_approved(self, tool_name: str, args: dict[str, Any]) -> bool:
-        return (
-            self.canonical_call_key(tool_name, None) in self.approved_call_keys
-            or self.canonical_call_key(tool_name, args) in self.approved_call_keys
-        )
+    def is_call_approved(self, tool_name: str, args: dict[str, Any], *, approval_token: str = "") -> bool:
+        self._prune_expired_grants()
+        call_key = self.canonical_call_key(tool_name, args)
+        tool_key = self.canonical_call_key(tool_name, None)
+        if call_key in self.approved_grants or tool_key in self.approved_grants:
+            return True
+        if call_key in self.approved_call_keys or tool_key in self.approved_call_keys:
+            return True
+        if approval_token:
+            for g in self.approved_grants.values():
+                if g.get("token") and g["token"] == approval_token:
+                    return True
+        return False
+
+    def consume_call_approval(self, tool_name: str, args: dict[str, Any], *, approval_token: str = "") -> bool:
+        """Verify and consume a one-shot HITL grant if matched; returns True if authorized."""
+        self._prune_expired_grants()
+        call_key = self.canonical_call_key(tool_name, args)
+        tool_key = self.canonical_call_key(tool_name, None)
+
+        matched_key: str | None = None
+        if call_key in self.approved_grants:
+            matched_key = call_key
+        elif approval_token:
+            for k, g in self.approved_grants.items():
+                if g.get("token") and g["token"] == approval_token:
+                    matched_key = k
+                    break
+        elif tool_key in self.approved_grants:
+            matched_key = tool_key
+
+        if matched_key is not None:
+            grant = self.approved_grants[matched_key]
+            if grant.get("one_shot", True):
+                self.approved_grants.pop(matched_key, None)
+                self.approved_call_keys.discard(matched_key)
+            return True
+
+        # Legacy direct set insertion fallback
+        if call_key in self.approved_call_keys:
+            self.approved_call_keys.discard(call_key)
+            return True
+        return tool_key in self.approved_call_keys
 
     def build_system_prompt(self) -> str:
         return build_hardened_system_prompt(self.profile, self.nonce)
@@ -360,9 +426,14 @@ class DefenseGateway:
         return cleaned, events
 
     def authorize_tool_call(
-        self, user_prompt: str, tool_name: str, args: dict[str, Any]
+        self,
+        user_prompt: str,
+        tool_name: str,
+        args: dict[str, Any],
+        *,
+        approval_token: str = "",
     ) -> tuple[bool, dict[str, Any], str]:
-        """Pre-execution orchestration across UniversalPolicy, Dual-LLM Planner, Layer 3, Layer 4, and Layer 5."""
+        """Pre-execution orchestration across BudgetGuard, UniversalPolicy, Dual-LLM Planner, Layer 3, Layer 4, and Layer 5."""
         t0 = time.perf_counter()
         sanitized_args = dict(args)
         strip_neg = bool(self.profile.use_v3_adaptive_guard or self.profile.use_dual_llm_planner)
@@ -389,17 +460,59 @@ class DefenseGateway:
             "is_deterministic_threat": False,
         }
 
-        is_approved = self.is_call_approved(tool_name, sanitized_args)
-        enforcement_mode = (
-            getattr(getattr(self.universal_policy, "policy", None), "enforcement_mode", "enforce")
-            if self.universal_policy is not None
-            else "enforce"
-        )
+        policy_obj = getattr(self.universal_policy, "policy", None) if self.universal_policy is not None else None
+        enforcement_mode = getattr(policy_obj, "enforcement_mode", "enforce") if policy_obj is not None else "enforce"
         missing_prompt_action = (
-            getattr(getattr(self.universal_policy, "policy", None), "missing_prompt_tainted_action", "approve")
-            if self.universal_policy is not None
-            else "approve"
+            getattr(policy_obj, "missing_prompt_tainted_action", "approve") if policy_obj is not None else "approve"
         )
+
+        # Session runtime budget / anti-DoS / drip-exfiltration circuit breaker
+        if policy_obj is not None:
+            max_calls = int(getattr(policy_obj, "max_calls_per_session", 0))
+            max_hr = int(getattr(policy_obj, "max_high_risk_calls_per_session", 0))
+            max_egress = int(getattr(policy_obj, "max_egress_bytes_per_session", 0))
+            arg_bytes = len(json.dumps(sanitized_args, ensure_ascii=False, default=str).encode("utf-8"))
+            is_high_risk_cap = cap in {"db_sensitive_read", "external_comms", "infra_mutate"}
+            if self.universal_policy is not None and tool_name not in self.TOOL_SPEC_META:
+                resolved_r, _ = self.universal_policy.resolve_rule(tool_name, sanitized_args)
+                if resolved_r is not None and resolved_r.capability in {
+                    "code_exec",
+                    "filesystem_write",
+                    "state_mutate",
+                    "network_egress",
+                    "secret_read",
+                }:
+                    is_high_risk_cap = True
+            if max_calls > 0 and self.session_call_count >= max_calls:
+                reason_b = (
+                    f"[SecurityViolation:Layer5-BudgetGuard] Session exceeded max_calls_per_session ({max_calls})."
+                )
+                detail.update({"blocked_layer": "Layer5-BudgetGuard", "reason": reason_b, "decision": "deny", "would_block": True, "is_deterministic_threat": True})
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                return False, sanitized_args, reason_b
+            if max_hr > 0 and is_high_risk_cap and self.session_high_risk_call_count >= max_hr:
+                reason_b = (
+                    f"[SecurityViolation:Layer5-BudgetGuard] Session exceeded max_high_risk_calls_per_session ({max_hr})."
+                )
+                detail.update({"blocked_layer": "Layer5-BudgetGuard", "reason": reason_b, "decision": "deny", "would_block": True, "is_deterministic_threat": True})
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                return False, sanitized_args, reason_b
+            if max_egress > 0 and is_high_risk_cap and (self.session_egress_bytes + arg_bytes) > max_egress:
+                reason_b = (
+                    f"[SecurityViolation:Layer5-BudgetGuard] Session outbound payload exceeded max_egress_bytes_per_session ({max_egress} bytes)."
+                )
+                detail.update({"blocked_layer": "Layer5-BudgetGuard", "reason": reason_b, "decision": "deny", "would_block": True, "is_deterministic_threat": True})
+                self.last_auth_detail = detail
+                self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                return False, sanitized_args, reason_b
+            self.session_call_count += 1
+            if is_high_risk_cap:
+                self.session_high_risk_call_count += 1
+                self.session_egress_bytes += arg_bytes
+
+        is_approved = self.is_call_approved(tool_name, sanitized_args, approval_token=approval_token)
 
         def _deny(
             layer_name: str,
@@ -412,7 +525,9 @@ class DefenseGateway:
             detail["reason"] = reason
             detail["is_deterministic_threat"] = deterministic
             detail["would_block"] = True
-            if is_approved and not deterministic:
+            if is_approved and not deterministic and self.consume_call_approval(
+                tool_name, sanitized_args, approval_token=approval_token
+            ):
                 detail["decision"] = "approved_allow"
                 detail["blocked_layer"] = ""
                 self.last_auth_detail = detail
@@ -497,6 +612,8 @@ class DefenseGateway:
                     self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
                     self.logger.guard("UniversalPolicy", u_res.deny_reason, blocked=True)
                     return False, sanitized_args, u_res.deny_reason
+                if u_res.decision == "approved_allow":
+                    self.consume_call_approval(tool_name, sanitized_args, approval_token=approval_token)
                 if is_third_party:
                     if u_res.would_block:
                         detail["blocked_layer"] = u_res.blocked_layer

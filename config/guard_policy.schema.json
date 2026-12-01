@@ -51,6 +51,30 @@
       "default": false,
       "description": "Enable live DNS resolution in SSRF inspection to catch private/IMDS DNS rebinding domains (e.g. nip.io, localtest.me)."
     },
+    "approval_ttl_sec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "default": 300,
+      "description": "Validity TTL in seconds for HITL approval tickets (per-call grants are additionally one-shot consumed on first execution)."
+    },
+    "max_calls_per_session": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 200,
+      "description": "Per-session total tool call circuit breaker budget (0 disables)."
+    },
+    "max_high_risk_calls_per_session": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 25,
+      "description": "Per-session high-risk tool call circuit breaker budget (0 disables)."
+    },
+    "max_egress_bytes_per_session": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 262144,
+      "description": "Per-session cumulative high-risk outbound argument byte budget (0 disables)."
+    },
     "embedding_model": {
       "type": "string",
       "default": "local-semantic-v1",

@@ -22,7 +22,7 @@
 
 **Agent-IPI Guard** 在大模型推理外围构建了一套确定性、亚毫秒级的**五层运行时安全边界**，开箱提供四大核心能力：
 
-1. **零核心依赖生产级 SDK（`AgentIPIGuard`）**：3 行代码零侵入接入，原生支持同步与 `async def` 工具装饰器（`@guard.protect_tool`）、声明式严格校验策略（Policy-as-Code）、LangChain / OpenAI 工具调用适配器以及 SIEM JSONL 审计导出。
+1. **零核心依赖生产级 SDK 与现代框架适配器（`AgentIPIGuard`）**：3 行代码零侵入接入，支持同步/异步 `@guard.protect_tool`、严格策略 Schema（`guard_policy.schema.json`）、**FastMCP / OpenAI Agents SDK / LangGraph / PydanticAI / LangChain** 零依赖适配器与 SIEM JSONL 审计导出。
 2. **通用可插拔 MCP 安全代理、HTTP 网关与供应链防线**：支持 `stdio` 透明代理与 FastAPI 多会话 HTTP 网关（可转发内置演示 / 远程 HTTP / 托管 stdio 上游）；内置 **MCP Tool Poisoning（工具描述/Schema 递归投毒扫描）**、**Cross-Server Shadowing（跨服工具劫持检测）**与 **SHA-256 工具指纹锁（防 Rug-Pull 动态篡改）**，以及会话 TTL/LRU 淘汰、API Key 鉴权与策略热更新。
 3. **工具无关的声明式通用策略引擎（`UniversalPolicyEngine`）**：零配置 JSON Schema 自动能力推导 + 7 种纯 JSON 参数原语（能力域、污点熔断、黑白名单正则、用户指令实体绑定、云元数据 `169.254.169.254`/内网反 SSRF、出站密钥脱敏），附 4 套行业策略预设（Enterprise / Filesystem+Shell / SQL+GitHub / Strict Zero-Trust），零改代码保护任意第三方 MCP 工具。
 4. **真实二进制多模态隐写抽取与净化器**：确定性 HTML/SVG DOM 树剥离 + 真实 PNG（EXIF/tEXt 注释、近白低对比度像素检测与红框对比显影）及真实 PDF（`Tr=3` 不可见渲染层、白底白字、文档元数据）净化，确保良性对照 **`0.0% FPR`**。
@@ -37,6 +37,10 @@
 | ![态势总览](docs/assets/01_overview_dark_en.png) | ![PNG 隐写红框显影](docs/assets/02_multimodal_stego_reveal.png) |
 | **MCP 工具投毒 & SHA-256 Rug-Pull 指纹隔离台** | **单用例双边攻防取证对比（浅色中文 · `ATK-01`）** |
 | ![MCP 供应链隔离](docs/assets/03_mcp_supply_chain_dark_en.png) | ![单用例攻防对比](docs/assets/04_playground_atk01_light_zh.png) |
+
+**v5.1 HITL 实时人工审批队列（单次精确核销 + 签名令牌 · Streamable HTTP `/mcp` · Prometheus `/metrics`）**：
+
+![v5.1 HITL 实时审批队列](docs/assets/05_hitl_approval_and_hooks.png)
 
 ---
 

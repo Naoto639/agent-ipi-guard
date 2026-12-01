@@ -53,7 +53,7 @@ class _MockNamedUpstream(BaseMcpUpstream):
 
 
 def test_wheel_packaged_resources_and_policy_schema() -> None:
-    assert __version__ == "5.0.0"
+    assert __version__ == "5.1.0"
     assert get_config_path().is_file()
     schema_p = get_policy_schema_path()
     assert schema_p.is_file()

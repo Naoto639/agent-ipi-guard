@@ -79,5 +79,5 @@ jobs:
           uv build
           uv venv .venv-smoke --python 3.12
           uv pip install --python .venv-smoke/bin/python --no-deps dist/*.whl
-          .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '5.0.0'"
+          .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '5.1.0'"
           (cd /tmp && "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -c "import json, subprocess; d = json.loads(subprocess.check_output(['$GITHUB_WORKSPACE/.venv-smoke/bin/ipi-guard', 'doctor'], text=True)); assert d['policy_exists'] and d['policy_schema_ready'] and len(d['presets_found']) >= 4")

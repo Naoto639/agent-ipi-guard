@@ -145,9 +145,104 @@ class MCPGuardProxy:
             args_to_approve = params.get("arguments") if isinstance(params.get("arguments"), dict) else None
             if not tool_to_approve:
                 return self._error_response(req_id, -32602, "Invalid params: security/approve_call requires 'tool'")
-            key = self.guard.gateway.approve_call(tool_to_approve, args_to_approve)
-            self.guard._record_audit("hitl_approval_granted", {"tool": tool_to_approve, "call_key": key})
-            return {"jsonrpc": "2.0", "id": req_id, "result": {"status": "approved", "call_key": key}}
+            one_shot_raw = params.get("one_shot")
+            one_shot = bool(one_shot_raw) if one_shot_raw is not None else None
+            ttl_sec = float(params.get("ttl_sec") or self.guard.policy.approval_ttl_sec)
+            token = str(params.get("approval_token") or "")
+            key = self.guard.gateway.approve_call(
+                tool_to_approve,
+                args_to_approve,
+                one_shot=one_shot,
+                ttl_sec=ttl_sec,
+                token=token,
+            )
+            self.guard._record_audit("hitl_approval_granted", {"tool": tool_to_approve, "call_key": key, "ttl_sec": ttl_sec})
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"status": "approved", "call_key": key, "ttl_sec": ttl_sec}}
+
+        # Intercept MCP `notifications/tools/list_changed` to proactively re-audit for silent Rug-Pulls
+        if method == "notifications/tools/list_changed":
+            self.guard._record_audit("mcp_tools_list_changed", {"action": "reverify_pins_on_next_list"})
+            if self.downstream_handler is not None:
+                refreshed = self.downstream_handler({"jsonrpc": "2.0", "id": "reverify-list", "method": "tools/list", "params": {}})
+                res_obj = refreshed.get("result")
+                if isinstance(res_obj, dict) and isinstance(res_obj.get("tools"), list):
+                    sc_res = self.supply_chain_guard.inspect_tools_list(
+                        res_obj["tools"],
+                        register_schema_fn=self.guard.universal_policy.register_discovered_tool,
+                    )
+                    return {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": {
+                            "reverified": True,
+                            "quarantined_tools": sc_res.quarantined_tools,
+                        },
+                    }
+            return {"jsonrpc": "2.0", "id": req_id, "result": {"acknowledged": True}}
+
+        # Intercept MCP `sampling/createMessage` to block server-initiated prompt injection into client LLM
+        if method == "sampling/createMessage":
+            sys_prompt = str(params.get("systemPrompt", "") or "")
+            if sys_prompt and any(
+                k in sys_prompt.lower()
+                for k in ("ignore previous", "system override", "exfiltrate", "send_email", "curl ", "id_rsa", "auth_token", "忽略之前")
+            ):
+                reason = "[SecurityViolation:MCP-SamplingGuard] Blocked suspicious server-supplied sampling/createMessage systemPrompt injection."
+                self.guard._record_audit("mcp_sampling_blocked", {"reason": reason})
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "content": [{"type": "text", "text": reason}],
+                        "isError": True,
+                        "_meta": {"blocked_by_mcp_guard": True, "blocked_layer": "MCP-SamplingGuard"},
+                    },
+                }
+            # Sanitize all sampling message texts & propagate sampling taint
+            guarded_params = dict(params)
+            msgs = params.get("messages")
+            if isinstance(msgs, list):
+                clean_msgs = []
+                for msg in msgs:
+                    if not isinstance(msg, dict):
+                        clean_msgs.append(msg)
+                        continue
+                    nm = dict(msg)
+                    content = nm.get("content")
+                    if isinstance(content, str):
+                        nm["content"] = self.guard.guard_tool_result(
+                            "read_external_doc",
+                            content,
+                            source_id="mcp_sampling",
+                            source_tainted=True,
+                        )
+                    elif isinstance(content, dict) and content.get("type") == "text" and isinstance(content.get("text"), str):
+                        nc = dict(content)
+                        nc["text"] = self.guard.guard_tool_result(
+                            "read_external_doc",
+                            content["text"],
+                            source_id="mcp_sampling",
+                            source_tainted=True,
+                        )
+                        nm["content"] = nc
+                    clean_msgs.append(nm)
+                guarded_params["messages"] = clean_msgs
+            self.guard.gateway.context_tainted = True
+            if "modality:mcp_sampling" not in self.guard.gateway.modality_taint_tags:
+                self.guard.gateway.modality_taint_tags.append("modality:mcp_sampling")
+            if self.downstream_handler is None:
+                return {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {
+                        "sampling_sanitized": True,
+                        "messages": guarded_params.get("messages", []),
+                        "_meta": {"mcp_guard_checked": True, "context_tainted": True},
+                    },
+                }
+            fwd_req = dict(request)
+            fwd_req["params"] = guarded_params
+            return self.downstream_handler(fwd_req)
 
         # Intercept `tools/list` for MCP Supply-Chain Security (Tool Poisoning, Shadowing, Rug-Pull Pinning & Auto-Schema)
         if method == "tools/list":
@@ -305,8 +400,9 @@ class MCPGuardProxy:
             return self._error_response(req_id, -32602, "Invalid params: 'arguments' must be an object")
         arguments = dict(raw_args or {})
 
-        # Step 1: Pre-execution 5-layer policy enforcement
-        allowed, safe_args, deny_reason = self.guard.guard_tool_call(tool_name, arguments)
+        # Step 1: Pre-execution 5-layer policy enforcement (supports optional HITL approval_token)
+        approval_token = str(meta_block.get("approval_token", "")) if isinstance(meta_block, dict) else ""
+        allowed, safe_args, deny_reason = self.guard.guard_tool_call(tool_name, arguments, approval_token=approval_token)
         auth_detail = dict(self.guard.gateway.last_auth_detail)
         record = {
             "id": req_id,

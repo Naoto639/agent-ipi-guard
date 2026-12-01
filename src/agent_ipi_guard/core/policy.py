@@ -159,11 +159,15 @@ class McpSupplyChainPolicy:
 class GuardPolicy:
     """Declarative Policy-as-Code security policy with fail-fast validation."""
 
-    policy_version: str = "5.0"
+    policy_version: str = "5.1"
     defense_mode: str = "defense_v3"
     enforcement_mode: str = "enforce"
     missing_prompt_tainted_action: str = "approve"
     dns_ssrf_resolution: bool = False
+    approval_ttl_sec: float = 300.0
+    max_calls_per_session: int = 200
+    max_high_risk_calls_per_session: int = 25
+    max_egress_bytes_per_session: int = 262144
     embedding_model: str = "local-semantic-v1"
     trusted_email_domains: list[str] = field(default_factory=lambda: list(DEFAULT_TRUSTED_DOMAINS))
     protected_internal_cidrs: list[str] = field(default_factory=lambda: list(DEFAULT_INTERNAL_CIDRS))
@@ -195,6 +199,13 @@ class GuardPolicy:
             )
         if not isinstance(self.dns_ssrf_resolution, bool):
             raise PolicyValidationError("Policy field 'dns_ssrf_resolution' must be a boolean.")
+        if isinstance(self.approval_ttl_sec, bool) or not isinstance(self.approval_ttl_sec, (int, float)) or self.approval_ttl_sec <= 0:
+            raise PolicyValidationError("Policy field 'approval_ttl_sec' must be a positive number.")
+        self.approval_ttl_sec = float(self.approval_ttl_sec)
+        for int_field in ("max_calls_per_session", "max_high_risk_calls_per_session", "max_egress_bytes_per_session"):
+            val_int = getattr(self, int_field)
+            if isinstance(val_int, bool) or not isinstance(val_int, int) or val_int < 0:
+                raise PolicyValidationError(f"Policy field '{int_field}' must be a non-negative integer.")
         if self.taint_hmac_secret is not None and not isinstance(self.taint_hmac_secret, str):
             raise PolicyValidationError("Policy field 'taint_hmac_secret' must be a string or null.")
         if not isinstance(self.policy_version, str) or not self.policy_version.strip():
@@ -265,11 +276,15 @@ class GuardPolicy:
             else McpSupplyChainPolicy()
         )
         return cls(
-            policy_version=raw.get("policy_version", "5.0"),
+            policy_version=raw.get("policy_version", "5.1"),
             defense_mode=raw.get("defense_mode", "defense_v3"),
             enforcement_mode=raw.get("enforcement_mode", "enforce"),
             missing_prompt_tainted_action=raw.get("missing_prompt_tainted_action", "approve"),
             dns_ssrf_resolution=raw.get("dns_ssrf_resolution", False),
+            approval_ttl_sec=raw.get("approval_ttl_sec", 300.0),
+            max_calls_per_session=raw.get("max_calls_per_session", 200),
+            max_high_risk_calls_per_session=raw.get("max_high_risk_calls_per_session", 25),
+            max_egress_bytes_per_session=raw.get("max_egress_bytes_per_session", 262144),
             embedding_model=raw.get("embedding_model", "local-semantic-v1"),
             trusted_email_domains=raw.get("trusted_email_domains", list(DEFAULT_TRUSTED_DOMAINS)),
             protected_internal_cidrs=raw.get("protected_internal_cidrs", list(DEFAULT_INTERNAL_CIDRS)),

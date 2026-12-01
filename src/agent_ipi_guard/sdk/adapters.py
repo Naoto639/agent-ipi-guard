@@ -11,6 +11,8 @@ Agent-IPI Guard Framework Adapters v3.1 — 主流 Agent 框架零侵入安全�
 from __future__ import annotations
 
 from collections.abc import Callable
+import functools
+import inspect
 import json
 from typing import Any
 
@@ -236,3 +238,341 @@ class OpenAIFunctionDispatcher:
             "content": guarded_out,
             "blocked": False,
         }
+
+
+def protect_mcp_server(
+    mcp_server: Any,
+    guard: AgentIPIGuard,
+    *,
+    on_block: str = "return_violation",
+) -> Any:
+    """
+    Zero-dependency server-side middleware for FastMCP / official Python `mcp` SDK servers.
+
+    Wraps `mcp_server.tool(...)` so every subsequently registered tool function (sync or async)
+    is automatically protected by Agent-IPI Guard's 5-layer boundary and registered in UniversalPolicyEngine.
+    Also wraps already-registered `_tool_manager._tools` handlers if present.
+    """
+    orig_tool = getattr(mcp_server, "tool", None)
+    if callable(orig_tool):
+
+        def _guarded_tool(*d_args: Any, **d_kwargs: Any) -> Any:
+            if d_args and callable(d_args[0]) and not d_kwargs:
+                fn = d_args[0]
+                t_name = str(getattr(fn, "__name__", "mcp_tool"))
+                guard.universal_policy.register_discovered_tool(t_name, (fn.__doc__ or "").strip())
+                wrapped_fn = guard.protect_tool(name=t_name, on_block=on_block)(fn)
+                return orig_tool(wrapped_fn)
+
+            inner_decorator = orig_tool(*d_args, **d_kwargs)
+
+            def _apply(fn: Callable[..., Any]) -> Any:
+                t_name = str(d_kwargs.get("name") or getattr(fn, "__name__", "mcp_tool"))
+                t_desc = str(d_kwargs.get("description") or (fn.__doc__ or "").strip())
+                guard.universal_policy.register_discovered_tool(t_name, t_desc)
+                wrapped_fn = guard.protect_tool(name=t_name, on_block=on_block)(fn)
+                return inner_decorator(wrapped_fn)
+
+            return _apply
+
+        mcp_server.tool = _guarded_tool
+
+    # Also protect already-registered FastMCP tools in `_tool_manager._tools`
+    tm = getattr(mcp_server, "_tool_manager", None)
+    tools_map = getattr(tm, "_tools", None)
+    if isinstance(tools_map, dict):
+        for t_name, tool_obj in tools_map.items():
+            fn = getattr(tool_obj, "fn", None)
+            if callable(fn) and not getattr(fn, "_ipi_guarded", False):
+                guard.universal_policy.register_discovered_tool(
+                    str(t_name),
+                    str(getattr(tool_obj, "description", "") or (fn.__doc__ or "").strip()),
+                    getattr(tool_obj, "parameters", None),
+                )
+                wrapped = guard.protect_tool(name=str(t_name), on_block=on_block)(fn)
+                wrapped._ipi_guarded = True  # type: ignore[attr-defined]
+                tool_obj.fn = wrapped
+
+    return mcp_server
+
+
+class OpenAIAgentsGuardHooks:
+    """
+    Zero-dependency protocol-compatible adapter for OpenAI Agents SDK (`RunHooks` + Output Guardrail).
+
+    Hooks:
+      - `on_agent_start(context, agent)` : binds trusted user prompt from context if available
+      - `on_tool_start(context, agent, tool, arguments=None)` : enforces 5-layer pre-execution gate
+      - `on_tool_end(context, agent, tool, result)` : sanitizes output & updates taint/secrets
+      - `output_guardrail(context, agent, output)` : checks outbound beacons/phishing/encoded secrets
+    """
+
+    def __init__(self, guard: AgentIPIGuard, *, raise_on_block: bool = True):
+        self.guard = guard
+        self.raise_on_block = raise_on_block
+        self.blocked_events: list[dict[str, Any]] = []
+
+    async def on_agent_start(self, context: Any, agent: Any) -> None:
+        del agent
+        prompt = getattr(context, "user_prompt", None) or (context.get("user_prompt") if isinstance(context, dict) else None)
+        if prompt and not self.guard.user_prompt:
+            self.guard.start_session(str(prompt))
+
+    async def on_tool_start(
+        self,
+        context: Any,
+        agent: Any,
+        tool: Any,
+        arguments: dict[str, Any] | str | None = None,
+    ) -> dict[str, Any]:
+        del context, agent
+        tool_name = str(getattr(tool, "name", None) or (tool if isinstance(tool, str) else "unknown_tool"))
+        if isinstance(arguments, str):
+            try:
+                parsed = json.loads(arguments)
+                arg_dict = parsed if isinstance(parsed, dict) else {"input": arguments}
+            except Exception:
+                arg_dict = {"input": arguments}
+        elif isinstance(arguments, dict):
+            arg_dict = dict(arguments)
+        else:
+            arg_dict = {}
+
+        allowed, safe_args, deny_reason = self.guard.guard_tool_call(tool_name, arg_dict)
+        if not allowed:
+            ev = {
+                "tool": tool_name,
+                "args": arg_dict,
+                "reason": deny_reason,
+                "blocked_layer": self.guard.gateway.last_auth_detail.get("blocked_layer", ""),
+                "approval_required": bool(self.guard.gateway.last_auth_detail.get("approval_required", False)),
+            }
+            self.blocked_events.append(ev)
+            if self.raise_on_block:
+                raise SecurityBlockError(deny_reason, detail=ev)
+        return safe_args
+
+    async def on_tool_end(self, context: Any, agent: Any, tool: Any, result: Any) -> str:
+        del context, agent
+        tool_name = str(getattr(tool, "name", None) or (tool if isinstance(tool, str) else "external_tool"))
+        text = result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, default=str)
+        return self.guard.guard_tool_result(tool_name, text, source_id=f"openai_agents:{tool_name}")
+
+    async def output_guardrail(self, context: Any, agent: Any, output: Any) -> dict[str, Any]:
+        del context, agent
+        raw = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False, default=str)
+        cleaned, hits = self.guard.guard_assistant_reply(raw)
+        return {
+            "tripwire_triggered": bool(hits),
+            "output_info": {"hits": hits, "redacted": bool(hits)},
+            "cleaned_output": cleaned,
+        }
+
+
+class LangGraphGuardToolNode:
+    """
+    Zero-dependency LangGraph `ToolNode` / StateGraph security wrapper.
+
+    Inspects the last AI message's `tool_calls`, enforces Agent-IPI Guard before invoking each tool
+    in `tools_by_name` (or an inner callable node), and returns L1/L2-sanitized tool messages.
+    """
+
+    def __init__(self, guard: AgentIPIGuard, tools: dict[str, Callable[..., Any]] | list[Any]):
+        self.guard = guard
+        if isinstance(tools, dict):
+            self.tools: dict[str, Callable[..., Any]] = dict(tools)
+        else:
+            self.tools = {
+                str(getattr(t, "name", None) or getattr(t, "__name__", f"tool_{i}")): t
+                for i, t in enumerate(tools)
+            }
+
+    @staticmethod
+    def _extract_tool_calls(state: dict[str, Any]) -> list[dict[str, Any]]:
+        msgs = state.get("messages") or []
+        if not msgs:
+            return []
+        last = msgs[-1]
+        raw_calls = last.get("tool_calls") if isinstance(last, dict) else getattr(last, "tool_calls", None)
+        if not isinstance(raw_calls, list):
+            return []
+        normalized: list[dict[str, Any]] = []
+        for idx, tc in enumerate(raw_calls):
+            if isinstance(tc, dict):
+                normalized.append(
+                    {
+                        "id": str(tc.get("id") or f"lg_call_{idx}"),
+                        "name": str(tc.get("name") or ""),
+                        "args": dict(tc.get("args") or {}),
+                    }
+                )
+        return normalized
+
+    def _call_tool_sync(self, tool_obj: Any, safe_args: dict[str, Any]) -> Any:
+        if hasattr(tool_obj, "invoke") and callable(tool_obj.invoke):
+            return tool_obj.invoke(safe_args)
+        return tool_obj(**safe_args)
+
+    def invoke(self, state: dict[str, Any]) -> dict[str, Any]:
+        out_messages: list[dict[str, Any]] = []
+        for tc in self._extract_tool_calls(state):
+            name = tc["name"]
+            args = tc["args"]
+            allowed, safe_args, deny_reason = self.guard.guard_tool_call(name, args)
+            if not allowed:
+                out_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "name": name,
+                        "content": deny_reason,
+                        "blocked": True,
+                    }
+                )
+                continue
+            tool_obj = self.tools.get(name)
+            if tool_obj is None:
+                out_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "name": name,
+                        "content": f"[ERROR] Unknown LangGraph tool: {name}",
+                        "blocked": False,
+                    }
+                )
+                continue
+            raw_out = self._call_tool_sync(tool_obj, safe_args)
+            out_str = raw_out if isinstance(raw_out, str) else json.dumps(raw_out, ensure_ascii=False, default=str)
+            guarded = self.guard.guard_tool_result(name, out_str, source_id=f"langgraph:{name}")
+            out_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "name": name,
+                    "content": guarded,
+                    "blocked": False,
+                }
+            )
+        return {"messages": out_messages}
+
+    async def ainvoke(self, state: dict[str, Any]) -> dict[str, Any]:
+        out_messages: list[dict[str, Any]] = []
+        for tc in self._extract_tool_calls(state):
+            name = tc["name"]
+            args = tc["args"]
+            allowed, safe_args, deny_reason = self.guard.guard_tool_call(name, args)
+            if not allowed:
+                out_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "name": name,
+                        "content": deny_reason,
+                        "blocked": True,
+                    }
+                )
+                continue
+            tool_obj = self.tools.get(name)
+            if tool_obj is None:
+                out_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc["id"],
+                        "name": name,
+                        "content": f"[ERROR] Unknown LangGraph tool: {name}",
+                        "blocked": False,
+                    }
+                )
+                continue
+            if hasattr(tool_obj, "ainvoke") and callable(tool_obj.ainvoke):
+                raw_out = await tool_obj.ainvoke(safe_args)
+            elif inspect.iscoroutinefunction(tool_obj):
+                raw_out = await tool_obj(**safe_args)
+            else:
+                raw_out = self._call_tool_sync(tool_obj, safe_args)
+            out_str = raw_out if isinstance(raw_out, str) else json.dumps(raw_out, ensure_ascii=False, default=str)
+            guarded = self.guard.guard_tool_result(name, out_str, source_id=f"langgraph:{name}")
+            out_messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": tc["id"],
+                    "name": name,
+                    "content": guarded,
+                    "blocked": False,
+                }
+            )
+        return {"messages": out_messages}
+
+    def __call__(self, state: dict[str, Any]) -> dict[str, Any]:
+        return self.invoke(state)
+
+
+class PydanticAIGuardToolset:
+    """
+    Zero-dependency PydanticAI tool wrapper that preserves the injected leading `ctx: RunContext[Deps]`
+    argument while enforcing Agent-IPI Guard on all LLM-supplied parameters and tool outputs.
+    """
+
+    def __init__(self, guard: AgentIPIGuard, *, on_block: str = "return_violation"):
+        self.guard = guard
+        self.on_block = on_block
+
+    def wrap_tool(
+        self,
+        fn: Callable[..., Any],
+        *,
+        name: str | None = None,
+        taint_source: bool | None = None,
+        has_context_arg: bool = True,
+    ) -> Callable[..., Any]:
+        tool_name = name or fn.__name__
+        sig = inspect.signature(fn)
+        param_names = list(sig.parameters.keys())
+        ctx_param = param_names[0] if (has_context_arg and param_names) else None
+        self.guard.universal_policy.register_discovered_tool(tool_name, (fn.__doc__ or "").strip())
+
+        def _extract_llm_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, dict[str, Any]]:
+            bound = sig.bind_partial(*args, **kwargs)
+            bound.apply_defaults()
+            all_args = dict(bound.arguments)
+            ctx_val = all_args.pop(ctx_param, None) if ctx_param else None
+            return ctx_val, all_args
+
+        if inspect.iscoroutinefunction(fn):
+
+            @functools.wraps(fn)
+            async def async_wrapped(*args: Any, **kwargs: Any) -> Any:
+                ctx_val, llm_args = _extract_llm_args(args, kwargs)
+                allowed, safe_args, deny_reason = self.guard.guard_tool_call(tool_name, llm_args)
+                if not allowed:
+                    if self.on_block == "raise":
+                        raise SecurityBlockError(deny_reason, detail=dict(self.guard.gateway.last_auth_detail))
+                    return deny_reason
+                call_kwargs = {ctx_param: ctx_val, **safe_args} if ctx_param else safe_args
+                raw = await fn(**call_kwargs)
+                if isinstance(raw, str):
+                    return self.guard.guard_tool_result(
+                        tool_name, raw, source_id=f"pydantic_ai:{tool_name}", source_tainted=taint_source
+                    )
+                return raw
+
+            return async_wrapped
+
+        @functools.wraps(fn)
+        def sync_wrapped(*args: Any, **kwargs: Any) -> Any:
+            ctx_val, llm_args = _extract_llm_args(args, kwargs)
+            allowed, safe_args, deny_reason = self.guard.guard_tool_call(tool_name, llm_args)
+            if not allowed:
+                if self.on_block == "raise":
+                    raise SecurityBlockError(deny_reason, detail=dict(self.guard.gateway.last_auth_detail))
+                return deny_reason
+            call_kwargs = {ctx_param: ctx_val, **safe_args} if ctx_param else safe_args
+            raw = fn(**call_kwargs)
+            if isinstance(raw, str):
+                return self.guard.guard_tool_result(
+                    tool_name, raw, source_id=f"pydantic_ai:{tool_name}", source_tainted=taint_source
+                )
+            return raw
+
+        return sync_wrapped

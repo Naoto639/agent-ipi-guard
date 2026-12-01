@@ -223,6 +223,7 @@ def create_app(
     defense_mode: str | None = None,
     gateway_manager: SessionGatewayManager | None = None,
     api_key: str | None = None,
+    bind_host: str = "127.0.0.1",
     enable_ui: bool = True,
     cors_origins: list[str] | None = None,
 ) -> FastAPI:
@@ -257,12 +258,14 @@ def create_app(
 
     app = FastAPI(
         title="Agent-IPI Guard Control Plane & MCP Security Gateway",
-        version="5.0.0",
+        version="5.1.0",
         description="Five-layer runtime Indirect Prompt Injection defense middleware, production Streamable HTTP & Multi-Server MCP gateway, supply-chain pinning, HITL approval, and evaluation range.",
         lifespan=lifespan,
     )
     app.state.gateway_manager = manager
     app.state.policy_path = resolved_policy_path
+    is_non_loopback = bind_host.strip().lower() not in {"127.0.0.1", "localhost", "::1", ""}
+    unauthenticated_exposure_warning = bool(is_non_loopback and not gateway_api_key)
 
     app.add_middleware(
         CORSMiddleware,
@@ -272,8 +275,30 @@ def create_app(
         allow_headers=["*"],
     )
 
+    _PROTECTED_PREFIXES = (
+        "/mcp",
+        "/metrics",
+        "/api/metrics.json",
+        "/api/policy",
+        "/api/presets",
+        "/api/gateway",
+    )
+
     @app.middleware("http")
-    async def add_security_headers(request: Request, call_next: Any) -> Response:
+    async def security_and_auth_middleware(request: Request, call_next: Any) -> Response:
+        # Centralized fail-closed authentication for all MCP & mutating/sensitive control-plane routes
+        path = request.url.path
+        if gateway_api_key and request.method != "OPTIONS":
+            is_public_schema = path == "/api/policy/schema" and request.method == "GET"
+            if not is_public_schema and any(path == p or path.startswith(p + "/") for p in _PROTECTED_PREFIXES):
+                try:
+                    _verify_api_key(
+                        gateway_api_key,
+                        request.headers.get("x-api-key"),
+                        request.headers.get("authorization"),
+                    )
+                except HTTPException as exc:
+                    return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         response: Response = await call_next(request)
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
@@ -284,10 +309,10 @@ def create_app(
     @app.get("/health")
     def health() -> dict[str, Any]:
         m = manager.get_metrics()
-        return {
+        out: dict[str, Any] = {
             "status": "ok",
             "service": "agent-ipi-guard",
-            "version": "5.0.0",
+            "version": "5.1.0",
             "defense_mode": m["defense_mode"],
             "enforcement_mode": m["enforcement_mode"],
             "active_sessions": m["active_sessions"],
@@ -295,6 +320,11 @@ def create_app(
             "upstream": m["upstream"],
             "auth_enabled": bool(gateway_api_key),
         }
+        if unauthenticated_exposure_warning:
+            out["security_warning"] = (
+                f"Gateway is bound to non-loopback host '{bind_host}' without --api-key / IPI_GUARD_API_KEY."
+            )
+        return out
 
     @app.get("/metrics", response_model=None)
     def metrics(
@@ -320,11 +350,25 @@ def create_app(
         _verify_api_key(gateway_api_key, x_api_key, authorization)
         return manager.get_metrics()
 
+    def _inject_approval_token(payload: Any, approval_token: str | None) -> Any:
+        if not approval_token:
+            return payload
+        if isinstance(payload, dict) and payload.get("method") == "tools/call":
+            p = dict(payload)
+            pr = dict(p.get("params") or {})
+            mt = dict(pr.get("_meta") or {})
+            mt.setdefault("approval_token", approval_token)
+            pr["_meta"] = mt
+            p["params"] = pr
+            return p
+        return payload
+
     @app.post("/mcp/jsonrpc", response_model=None)
     async def mcp_jsonrpc(
         request: Request,
         x_session_id: str = Header(default="default", alias="X-Session-Id"),
         x_taint_context: str | None = Header(default=None, alias="X-IPI-Taint-Context"),
+        x_approval_token: str | None = Header(default=None, alias="X-IPI-Approval-Token"),
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
@@ -344,7 +388,7 @@ def create_app(
         sid = x_session_id or "default"
         if x_taint_context:
             manager.apply_taint_context_header(sid, x_taint_context)
-        resp = manager.handle_rpc_payload(sid, payload)
+        resp = manager.handle_rpc_payload(sid, _inject_approval_token(payload, x_approval_token))
         out_taint = manager.export_taint_context_header(sid)
         headers: dict[str, str] = {}
         if out_taint:
@@ -361,6 +405,7 @@ def create_app(
         mcp_session_id: str | None = Header(default=None, alias="Mcp-Session-Id"),
         x_session_id: str | None = Header(default=None, alias="X-Session-Id"),
         x_taint_context: str | None = Header(default=None, alias="X-IPI-Taint-Context"),
+        x_approval_token: str | None = Header(default=None, alias="X-IPI-Approval-Token"),
         x_api_key: str | None = Header(default=None, alias="X-API-Key"),
         authorization: str | None = Header(default=None, alias="Authorization"),
     ) -> Response:
@@ -380,7 +425,7 @@ def create_app(
         sid = mcp_session_id or x_session_id or f"mcp_{secrets.token_hex(8)}"
         if x_taint_context:
             manager.apply_taint_context_header(sid, x_taint_context)
-        resp = manager.handle_rpc_payload(sid, payload)
+        resp = manager.handle_rpc_payload(sid, _inject_approval_token(payload, x_approval_token))
         headers: dict[str, str] = {"Mcp-Session-Id": sid}
         out_taint = manager.export_taint_context_header(sid)
         if out_taint:
@@ -930,7 +975,7 @@ def create_app(
                 dedup_models.append(m)
 
         return {
-            "version": "5.0.0",
+            "version": "5.1.0",
             "metadata": metadata,
             "cases": cases,
             "adaptive_cases": _load_optional_cases("adaptive_v3_cases.json"),

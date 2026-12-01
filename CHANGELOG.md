@@ -2,6 +2,25 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [5.1.0] - 2026-12-01
+
+### Control-Plane Hardening, One-Shot HITL, Nested-Arg/Path Evasion Defense & Modern Agent SDK Adapters
+- **Fail-Closed Control-Plane Auth & Operator UI Bar (`server/app.py`, `cli.py`, `frontend/`)**:
+  - Centralized constant-time (`secrets.compare_digest`) HTTP middleware protecting `/mcp*`, `/metrics`, `/api/policy`, `/api/presets`, and `/api/gateway/*` when `--api-key` / `IPI_GUARD_API_KEY` is configured, closing policy-tampering auth bypasses.
+  - Added non-loopback unauthenticated exposure warning in startup logs & `/health`, plus React console `sessionStorage` Operator API Key bar with automatic 401 prompt.
+- **One-Shot Replay-Resistant HITL & Dual-Channel Token Verification (`defense/gateway.py`, `mcp/store.py`, `mcp/proxy.py`)**:
+  - Per-call HITL approvals now default to `one_shot=True` with configurable `approval_ttl_sec` (default `300s`) and consume immediately upon first authorized execution; also honors explicit `X-IPI-Approval-Token` / `params._meta.approval_token`.
+- **Recursive Nested-JSON Inspection, Path Canonicalization & Session Budget Circuit Breaker (`normalizer.py`, `policy_engine.py`, `gateway.py`)**:
+  - Recursively scans nested dicts/lists for Shell/SQL/SSRF/regex threats and recursively redacts secrets inside nested payloads.
+  - Multi-pass URL unquoting + `posixpath.normpath` path canonicalization blocks `%2e%2e%2f.env` and `/workspace/../.ssh/id_rsa` allowlist bypasses.
+  - Added per-session `Layer5-BudgetGuard` (`max_calls_per_session`, `max_high_risk_calls_per_session`, `max_egress_bytes_per_session`) preventing infinite-loop DoS and drip exfiltration.
+- **MCP `sampling/createMessage` Guard & `notifications/tools/list_changed` Rug-Pull Re-Audit (`mcp/proxy.py`)**:
+  - Blocks injected `systemPrompt` directives and sanitizes/taints server-initiated MCP sampling messages; proactively re-audits tool definitions on `notifications/tools/list_changed`.
+- **Zero-Dependency Modern Agent SDK Adapters (`sdk/adapters.py`)**:
+  - Added protocol-compatible `protect_mcp_server` (FastMCP / official `mcp` SDK), `OpenAIAgentsGuardHooks`, `LangGraphGuardToolNode` (sync + async), and `PydanticAIGuardToolset`.
+- **Verification & Documentation Parity**:
+  - Synced `docker-compose.yml`, `ARCHITECTURE.md`, `API.md`, `DEPLOYMENT.md`, added ReDoS latency & adversarial fuzz regressions, pushed test coverage above **90%**, and captured live v5.1 HITL Control Plane verification screenshot.
+
 ## [5.0.0] - 2026-12-01
 
 ### Production Ecosystem, Parser-Level Defense Kernel & Open-Source Public Credibility

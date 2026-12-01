@@ -32,7 +32,7 @@ def test_all_four_industry_presets_validate() -> None:
     assert len(preset_files) >= 4
     for fp in preset_files:
         pol = GuardPolicy.from_json(fp)
-        assert pol.policy_version == "4.1"
+        assert pol.policy_version in {"4.1", "5.0", "5.1"}
 
 
 def test_tool_rule_and_supply_chain_policy_validation() -> None:

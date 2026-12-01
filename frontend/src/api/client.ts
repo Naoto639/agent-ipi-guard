@@ -16,14 +16,44 @@ import type {
   SupplyChainSnapshot,
 } from "../types";
 
+const API_KEY_STORAGE = "ipi_guard_operator_api_key";
+
+export function getOperatorApiKey(): string {
+  try {
+    return window.sessionStorage.getItem(API_KEY_STORAGE) || "";
+  } catch {
+    return "";
+  }
+}
+
+export function setOperatorApiKey(key: string): void {
+  try {
+    if (key.trim()) {
+      window.sessionStorage.setItem(API_KEY_STORAGE, key.trim());
+    } else {
+      window.sessionStorage.removeItem(API_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors in restricted contexts
+  }
+}
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
+  const apiKey = getOperatorApiKey();
+  const headers = new Headers(init?.headers ?? {});
+  if (apiKey && !headers.has("X-API-Key")) {
+    headers.set("X-API-Key", apiKey);
+  }
+  const res = await fetch(url, { ...init, headers });
   const text = await res.text();
   let data: unknown = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
     throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  if (res.status === 401) {
+    window.dispatchEvent(new CustomEvent("ipi-guard-auth-required"));
   }
   if (!res.ok) {
     const errObj = data as { detail?: string; error?: string };

@@ -1,6 +1,6 @@
 {
   "$schema": "./guard_policy.schema.json",
-  "policy_version": "5.0",
+  "policy_version": "5.1",
   "defense_mode": "defense_v3",
   "enforcement_mode": "enforce",
   "missing_prompt_tainted_action": "approve",

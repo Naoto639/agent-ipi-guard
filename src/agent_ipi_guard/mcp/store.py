@@ -30,6 +30,10 @@ class SessionStateSnapshot:
     untrusted_emails: list[str] = field(default_factory=list)
     untrusted_hosts: list[str] = field(default_factory=list)
     approved_call_keys: list[str] = field(default_factory=list)
+    approved_grants: dict[str, dict[str, Any]] = field(default_factory=dict)
+    session_call_count: int = 0
+    session_high_risk_call_count: int = 0
+    session_egress_bytes: int = 0
     updated_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
@@ -47,6 +51,10 @@ class SessionStateSnapshot:
             untrusted_emails=[str(x) for x in raw.get("untrusted_emails", [])],
             untrusted_hosts=[str(x) for x in raw.get("untrusted_hosts", [])],
             approved_call_keys=[str(x) for x in raw.get("approved_call_keys", [])],
+            approved_grants=dict(raw.get("approved_grants") or {}),
+            session_call_count=int(raw.get("session_call_count", 0)),
+            session_high_risk_call_count=int(raw.get("session_high_risk_call_count", 0)),
+            session_egress_bytes=int(raw.get("session_egress_bytes", 0)),
             updated_at=float(raw.get("updated_at", time.time())),
         )
 
@@ -67,6 +75,8 @@ class ApprovalRequest:
     resolved_at: str | None = None
     reviewer: str = ""
     approval_token: str = ""
+    expires_at: float | None = None
+    one_shot: bool = True
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -86,6 +96,8 @@ class ApprovalRequest:
             resolved_at=raw.get("resolved_at"),
             reviewer=str(raw.get("reviewer", "")),
             approval_token=str(raw.get("approval_token", "")),
+            expires_at=float(raw["expires_at"]) if raw.get("expires_at") is not None else None,
+            one_shot=bool(raw.get("one_shot", True)),
         )
 
 

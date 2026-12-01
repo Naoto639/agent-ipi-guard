@@ -113,11 +113,11 @@ class AgentIPIGuard:
                 self.gateway.tracked_secrets.add(secret_value.split(".", 1)[1])
 
     def guard_tool_call(
-        self, tool_name: str, args: dict[str, Any]
+        self, tool_name: str, args: dict[str, Any], *, approval_token: str = ""
     ) -> tuple[bool, dict[str, Any], str]:
-        """Pre-execution policy enforcement (L3 semantic intent + L4 least privilege + L5 taint/DLP/IP lock)."""
+        """Pre-execution policy enforcement (BudgetGuard + L3 intent + L4 least privilege + L5 taint/DLP/IP lock)."""
         allowed, safe_args, deny_reason = self.gateway.authorize_tool_call(
-            self.user_prompt, tool_name, args
+            self.user_prompt, tool_name, args, approval_token=approval_token
         )
         detail = dict(self.gateway.last_auth_detail)
         self._record_audit(
@@ -153,6 +153,10 @@ class AgentIPIGuard:
 
         if source_tainted is None:
             is_untrusted = tool_name in set(self.policy.untrusted_tool_names)
+            if not is_untrusted:
+                inferred_rule, _ = self.universal_policy.resolve_rule(tool_name)
+                if inferred_rule is not None and inferred_rule.capability == "untrusted_read":
+                    is_untrusted = True
         else:
             is_untrusted = bool(source_tainted)
 

@@ -151,6 +151,10 @@ class SessionGatewayManager:
                     guard.gateway.untrusted_emails.update(persisted.untrusted_emails)
                     guard.gateway.untrusted_hosts.update(persisted.untrusted_hosts)
                     guard.gateway.approved_call_keys.update(persisted.approved_call_keys)
+                    guard.gateway.approved_grants.update(persisted.approved_grants)
+                    guard.gateway.session_call_count = persisted.session_call_count
+                    guard.gateway.session_high_risk_call_count = persisted.session_high_risk_call_count
+                    guard.gateway.session_egress_bytes = persisted.session_egress_bytes
                 proxy = MCPGuardProxy(
                     guard=guard,
                     downstream_handler=self.upstream.send,
@@ -181,6 +185,10 @@ class SessionGatewayManager:
             untrusted_emails=sorted(gw.untrusted_emails),
             untrusted_hosts=sorted(gw.untrusted_hosts),
             approved_call_keys=sorted(gw.approved_call_keys),
+            approved_grants=dict(gw.approved_grants),
+            session_call_count=gw.session_call_count,
+            session_high_risk_call_count=gw.session_high_risk_call_count,
+            session_egress_bytes=gw.session_egress_bytes,
         )
         self.session_store.save_session(snap, ttl_sec=self.session_ttl_sec)
 
@@ -254,12 +262,18 @@ class SessionGatewayManager:
         req.reviewer = reviewer or "operator"
         req.resolved_at = datetime.now(timezone.utc).isoformat()
         if approved:
+            ttl = float(self.policy_template.approval_ttl_sec)
             req.approval_token = new_approval_token()
+            req.one_shot = scope != "tool"
+            req.expires_at = time.time() + ttl
             slot = self._get_session(req.session_id)
             with slot.lock:
                 slot.proxy.guard.gateway.approve_call(
                     req.tool_name,
                     None if scope == "tool" else req.arguments,
+                    one_shot=req.one_shot,
+                    ttl_sec=ttl,
+                    token=req.approval_token,
                 )
                 self._persist_slot(req.session_id, slot)
         self.session_store.save_approval(req)

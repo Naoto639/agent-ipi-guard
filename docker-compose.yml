@@ -3,16 +3,27 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: agent-ipi-guard:4.0.0
+    image: agent-ipi-guard:5.1.0
     container_name: agent-ipi-guard
     ports:
       - "8765:8765"
     environment:
-      # Optional: set an API key to protect /mcp/jsonrpc and /metrics
+      # Strongly recommended when exposing outside localhost: protects /mcp*, /metrics, /api/policy, /api/presets, /api/gateway/*
       - IPI_GUARD_API_KEY=${IPI_GUARD_API_KEY:-}
       - LLM_API_KEY=${LLM_API_KEY:-}
       - LLM_BASE_URL=${LLM_BASE_URL:-}
       - LLM_MODEL=${LLM_MODEL:-}
+    command:
+      - ui
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8765"
+      - --no-open
+      - --store
+      - sqlite:///app/logs/gateway_state.db
+      - --siem-log
+      - /app/logs/siem_audit.jsonl
     volumes:
       - ./config/guard_policy.json:/app/config/guard_policy.json
       - ./logs:/app/logs
