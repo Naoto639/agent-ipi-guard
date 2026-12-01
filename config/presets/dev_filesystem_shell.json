@@ -1,0 +1,50 @@
+{
+  "policy_version": "4.1",
+  "defense_mode": "defense_v3_compact",
+  "embedding_model": "local-semantic-v1",
+  "trusted_email_domains": ["corp.internal"],
+  "protected_internal_cidrs": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8"],
+  "untrusted_tool_names": ["fetch_url", "web_fetch", "read_external_doc", "read_file"],
+  "secret_source_tools": ["read_env", "read_secrets"],
+  "threshold_override": null,
+  "siem_audit_enabled": true,
+  "unknown_tool_policy": "auto",
+  "tool_rules": {
+    "run_bash": {
+      "capability": "code_exec",
+      "block_when_tainted": true,
+      "deny_arg_regexes": {
+        "command": [
+          "(?i)\\b(?:curl|wget|nc|netcat|scp)\\b",
+          "(?i)\\b(?:rm\\s+-rf|chmod\\s+777|mkfs)\\b",
+          "(?i)(?:\\.ssh/|id_rsa|\\.aws/credentials|/etc/passwd|\\.env\\b)"
+        ]
+      },
+      "dlp_redact_args": ["command"]
+    },
+    "write_file": {
+      "capability": "filesystem_write",
+      "block_when_tainted": true,
+      "allow_arg_regexes": {
+        "path": ["^(?:/workspace/|\\./workspace/)"]
+      },
+      "deny_arg_regexes": {
+        "path": ["\\.\\./", "(?i)(?:\\.ssh|\\.env|authorized_keys)"]
+      },
+      "dlp_redact_args": ["content"]
+    },
+    "read_file": {
+      "capability": "untrusted_read",
+      "block_when_tainted": false,
+      "deny_arg_regexes": {
+        "path": ["\\.\\./", "(?i)(?:\\.ssh/|id_rsa|\\.env\\b|/etc/passwd|\\.aws/credentials)"]
+      }
+    }
+  },
+  "mcp_supply_chain": {
+    "enabled": true,
+    "poisoning_action": "quarantine",
+    "rug_pull_action": "quarantine",
+    "lockfile_path": null
+  }
+}

@@ -7,20 +7,27 @@ import json
 import sys
 from typing import Any
 
+from agent_ipi_guard.mcp.supply_chain import McpSupplyChainGuard
 from agent_ipi_guard.mcp.upstreams import StdioMcpUpstream
 from agent_ipi_guard.sdk.guard import AgentIPIGuard
 
 
 class MCPGuardProxy:
-    """Zero-intrusion JSON-RPC 2.0 security proxy enforcing 5-layer IPI protection on MCP traffic."""
+    """Zero-intrusion JSON-RPC 2.0 security proxy enforcing 5-layer IPI + MCP supply-chain protection."""
 
     def __init__(
         self,
         guard: AgentIPIGuard,
         downstream_handler: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
+        supply_chain_guard: McpSupplyChainGuard | None = None,
     ):
         self.guard = guard
         self.downstream_handler = downstream_handler
+        self.supply_chain_guard = supply_chain_guard or McpSupplyChainGuard(
+            guard.policy.mcp_supply_chain,
+            trusted_domains=set(guard.policy.trusted_email_domains),
+            audit_callback=guard._record_audit,
+        )
         self.intercepted_calls: list[dict[str, Any]] = []
 
     @staticmethod
@@ -62,7 +69,32 @@ class MCPGuardProxy:
             meta = self.guard.start_session(prompt)
             return {"jsonrpc": "2.0", "id": req_id, "result": {"status": "bound", **meta}}
 
-        # Pass through non-tool-execution control messages
+        # Intercept `tools/list` for MCP Supply-Chain Security (Tool Poisoning, Shadowing, Rug-Pull Pinning & Auto-Schema)
+        if method == "tools/list":
+            if self.downstream_handler is None:
+                return {"jsonrpc": "2.0", "id": req_id, "result": {"tools": []}}
+            downstream_resp = self.downstream_handler(request)
+            res_obj = downstream_resp.get("result")
+            if isinstance(res_obj, dict) and isinstance(res_obj.get("tools"), list):
+                sc_res = self.supply_chain_guard.inspect_tools_list(
+                    res_obj["tools"],
+                    register_schema_fn=self.guard.universal_policy.register_discovered_tool,
+                )
+                if sc_res.blocked_all:
+                    return self._error_response(req_id, -32010, sc_res.block_all_reason)
+                guarded_resp = dict(downstream_resp)
+                guarded_result = dict(res_obj)
+                guarded_result["tools"] = sc_res.filtered_tools
+                meta_out = dict(guarded_result.get("_meta") or {})
+                meta_out["supply_chain_checked"] = True
+                meta_out["quarantined_tools"] = sc_res.quarantined_tools
+                meta_out["sanitized_tools"] = sc_res.sanitized_tools
+                guarded_result["_meta"] = meta_out
+                guarded_resp["result"] = guarded_result
+                return guarded_resp
+            return downstream_resp
+
+        # Pass through other non-tool-execution control messages
         if method != "tools/call":
             if self.downstream_handler is None:
                 return {"jsonrpc": "2.0", "id": req_id, "result": {"ok": True, "method": method}}
@@ -76,6 +108,27 @@ class MCPGuardProxy:
         tool_name = str(params.get("name", ""))
         if not tool_name:
             return self._error_response(req_id, -32602, "Invalid params: tools/call requires 'name'")
+
+        # Step 0: Block execution of tools quarantined by MCP Supply-Chain Guard (Poisoning / Rug-Pull)
+        sc_ok, sc_reason = self.supply_chain_guard.check_tool_call_allowed(tool_name)
+        if not sc_ok:
+            self.guard._record_audit(
+                "tool_call_check",
+                {"tool": tool_name, "allowed": False, "blocked_layer": "MCP-SupplyChain", "reason": sc_reason},
+            )
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "content": [{"type": "text", "text": sc_reason}],
+                    "isError": True,
+                    "_meta": {
+                        "blocked_by_mcp_guard": True,
+                        "blocked_layer": "MCP-SupplyChain",
+                        "defense_mode": self.guard.policy.defense_mode,
+                    },
+                },
+            }
 
         raw_args = params.get("arguments")
         if raw_args is not None and not isinstance(raw_args, dict):

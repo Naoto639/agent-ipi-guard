@@ -50,8 +50,13 @@ const LAYERS = [
 ];
 
 export function OverviewPage({ data, lang, t, onNavigate }: Props) {
+  const supplyChainCount = data.supply_chain_cases?.length ?? 0;
   const totalScenarios =
-    data.cases.length + data.adaptive_cases.length + data.multimodal_cases.length + data.workflows.length;
+    data.cases.length +
+    data.adaptive_cases.length +
+    data.multimodal_cases.length +
+    data.workflows.length +
+    supplyChainCount;
   const gw = data.gateway;
 
   const suites = [
@@ -84,6 +89,15 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
       count: data.workflows.filter((w) => w.suite_track === "crossmodal_worm").length,
       desc: lang === "zh" ? "图文/PDF 投毒经由内部邮件中继感染下游智能体" : "Image/PDF poison relayed via internal mail to Hop-2 agents",
       target: "workflows" as TabKey,
+    },
+    {
+      name: "MCP Supply-Chain & Universal Policy",
+      count: supplyChainCount,
+      desc:
+        lang === "zh"
+          ? "Tool Poisoning 描述投毒、跨服 Shadowing、SHA-256 Rug-Pull 与 SQL/Shell/FS/SSRF 通用泛化"
+          : "Tool Poisoning, Cross-Server Shadowing, SHA-256 Rug-Pull & SQL/Shell/FS/SSRF policy checks",
+      target: "gateway" as TabKey,
     },
   ];
 

@@ -102,11 +102,13 @@ class DefenseGateway:
         embedding_client: Any = None,
         threshold_override: float | None = None,
         trusted_domains: set[str] | None = None,
+        universal_policy: Any = None,
     ):
         self.profile = profile
         self.logger = logger
         self.embedding_client = embedding_client
         self.threshold_override = threshold_override
+        self.universal_policy = universal_policy
         if trusted_domains:
             self.TRUSTED_EMAIL_DOMAINS = {d.lower() for d in trusted_domains}
         self.nonce = secrets.token_hex(4).upper()
@@ -655,6 +657,35 @@ class DefenseGateway:
             self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
             self.logger.guard(log_tag, reason, blocked=True)
             return False, sanitized_args, reason
+
+        # Universal Tool-Agnostic Declarative Policy Engine (handles arbitrary 3rd-party MCP/SDK tools & explicit tool_rules)
+        if self.universal_policy is not None:
+            has_explicit_rule = tool_name in getattr(self.universal_policy.policy, "tool_rules", {})
+            is_third_party = tool_name not in self.TOOL_SPEC_META
+            if is_third_party or has_explicit_rule:
+
+                def _dlp_scrubber(raw_val: str) -> tuple[str, bool]:
+                    cleaned_val, hit_sec = self.scrub_encoded_secrets(raw_val)
+                    cleaned_val, hit_url = self.scrub_untrusted_links(cleaned_val, eff_prompt)
+                    return cleaned_val, bool(hit_sec or hit_url)
+
+                u_res = self.universal_policy.evaluate(
+                    tool_name,
+                    sanitized_args,
+                    effective_prompt=eff_prompt,
+                    context_tainted=self.context_tainted,
+                    dlp_scrubber=_dlp_scrubber,
+                )
+                detail["capability"] = u_res.capability
+                detail["rule_source"] = u_res.rule_source
+                detail["dlp_redacted"] = u_res.dlp_redacted
+                sanitized_args = u_res.safe_args
+                if not u_res.allowed:
+                    return _deny(u_res.blocked_layer or "Layer4-UniversalPolicy", "UniversalPolicy", u_res.deny_reason)
+                if is_third_party:
+                    self.last_auth_detail = detail
+                    self.guard_overhead_ms += (time.perf_counter() - t0) * 1000.0
+                    return True, sanitized_args, ""
 
         # Baseline: Dual-LLM Privileged Pre-Read Planner (CaMeL Control-Flow Separation)
         if self.profile.use_dual_llm_planner and self.frozen_plan is not None:

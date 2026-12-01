@@ -4,7 +4,7 @@ multimodal steganography sanitizer, and evaluation range against Indirect Prompt
 """
 
 from agent_ipi_guard.core.models import CORE_COMPARE_MODES, DEFENSE_MODES, CaseEvalResult, DefenseProfile
-from agent_ipi_guard.core.policy import GuardPolicy, PolicyValidationError
+from agent_ipi_guard.core.policy import GuardPolicy, McpSupplyChainPolicy, PolicyValidationError, ToolRule
 from agent_ipi_guard.defense.embeddings import LocalSemanticEmbeddingClient, create_embedding_backend
 from agent_ipi_guard.defense.gateway import DefenseGateway
 from agent_ipi_guard.defense.multimodal import (
@@ -14,8 +14,15 @@ from agent_ipi_guard.defense.multimodal import (
     render_png_contrast_preview,
     sanitize_multimodal_and_dom,
 )
+from agent_ipi_guard.defense.policy_engine import UniversalPolicyEngine, infer_tool_rule_from_schema
 from agent_ipi_guard.mcp.gateway import SessionGatewayManager
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
+from agent_ipi_guard.mcp.supply_chain import (
+    McpSupplyChainGuard,
+    canonical_tool_fingerprint,
+    sanitize_tool_definition,
+    scan_tool_definition,
+)
 from agent_ipi_guard.mcp.upstreams import (
     BaseMcpUpstream,
     DemoEnterpriseUpstream,
@@ -31,7 +38,7 @@ from agent_ipi_guard.sdk.adapters import (
 )
 from agent_ipi_guard.sdk.guard import AgentIPIGuard, SecurityBlockError
 
-__version__ = "4.0.0"
+__version__ = "4.1.0"
 
 __all__ = [
     "__version__",
@@ -49,17 +56,25 @@ __all__ = [
     "LangChainGuardTool",
     "LocalSemanticEmbeddingClient",
     "MCPGuardProxy",
+    "McpSupplyChainGuard",
+    "McpSupplyChainPolicy",
     "OpenAIFunctionDispatcher",
     "PolicyValidationError",
     "SecurityBlockError",
     "SessionGatewayManager",
     "StdioMcpUpstream",
     "StructuredDOMSanitizer",
+    "ToolRule",
+    "UniversalPolicyEngine",
+    "canonical_tool_fingerprint",
     "create_embedding_backend",
     "create_upstream",
     "extract_pdf_multimodal_payload",
     "extract_png_multimodal_payload",
+    "infer_tool_rule_from_schema",
     "render_png_contrast_preview",
     "sanitize_multimodal_and_dom",
+    "sanitize_tool_definition",
+    "scan_tool_definition",
     "wrap_langchain_tools",
 ]

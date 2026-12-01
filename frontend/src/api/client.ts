@@ -1,14 +1,18 @@
 import type {
   BootstrapPayload,
+  ClientConfigResponse,
   ExportReportResponse,
   GatewayProbeResponse,
   GatewayStatusResponse,
   GuardPolicyData,
   InspectBinaryResponse,
   InspectTextResponse,
+  PolicyPresetSummary,
   RunCaseResponse,
   RunWorkflowResponse,
   SuiteJobStatus,
+  SupplyChainProbeResponse,
+  SupplyChainSnapshot,
 } from "../types";
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -75,6 +79,36 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({}),
+    }),
+
+  gatewayProbeSupplyChain: () =>
+    requestJson<SupplyChainProbeResponse>("/api/gateway/probe-supply-chain", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+
+  approveSupplyChainPin: (payload: { tool_name?: string; reset_all?: boolean }) =>
+    requestJson<{ ok: boolean; supply_chain: SupplyChainSnapshot }>("/api/gateway/supply-chain/approve", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  listPresets: () => requestJson<{ presets: PolicyPresetSummary[] }>("/api/presets"),
+
+  applyPreset: (preset_id: string, persist = false) =>
+    requestJson<{ ok: boolean; policy: GuardPolicyData; saved_to: string }>("/api/presets/apply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ preset_id, persist }),
+    }),
+
+  generateClientConfig: (payload: Record<string, unknown>) =>
+    requestJson<ClientConfigResponse>("/api/gateway/client-config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
     }),
 
   updatePolicy: (policy: GuardPolicyData, persist: boolean, reset_active_sessions: boolean) =>

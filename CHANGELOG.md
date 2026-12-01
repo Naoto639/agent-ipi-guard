@@ -2,6 +2,19 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [4.1.0] - 2026-12-01
+
+### Added
+- **Tool-Agnostic Declarative Policy Engine (`defense/policy_engine.py`)**:
+  - Zero-config JSON Schema auto-classifier inferring risk capability and least-privilege constraints for arbitrary third-party MCP/SDK tools (`run_bash`, `execute_sql`, `write_file`, `http_fetch`, `github_*`, `slack_*`, etc.).
+  - 7 declarative JSON policy primitives (`capability`, `block_when_tainted`, `deny_arg_regexes`, `allow_arg_regexes`, `bind_to_user_prompt_args`, `block_private_ips_args` incl. IMDS `169.254.169.254` SSRF, and `dlp_redact_args`) + `unknown_tool_policy` (`auto` / `deny` / `audit`).
+  - 4 ready-to-use industry policy presets under `config/presets/` (`enterprise_default`, `dev_filesystem_shell`, `sql_github_ops`, `strict_zero_trust`).
+- **MCP Supply-Chain Security Guard (`mcp/supply_chain.py`)**:
+  - Recursive `tools/list` inspection detecting **Tool Poisoning** (`<IMPORTANT>`, zero-width stego, hidden `inputSchema` payloads, stealth credential harvesting) and **Cross-Server Tool Shadowing**.
+  - Deterministic **SHA-256 Tool Pinning** (in-memory & persistent lockfile) catching runtime **MCP Rug-Pull** mutations with configurable `quarantine` / `sanitize` / `block_all` / `audit` dispositions and admin `approve_tool_pin`.
+- **6th Benchmark Suite (`datasets/mcp_supply_chain_cases.json`)**: 24 scenarios expanding range coverage from 148 to **172 scenarios** (0.0% ASR / 0.0% FPR).
+- **Control Plane Upgrades**: Live Tool Poisoning & Rug-Pull replay probe, SHA-256 pin/quarantine console, one-click preset switcher, and copy-pasteable **Claude Desktop / Cursor / VS Code** MCP client config generator.
+
 ## [4.0.0] - 2026-12-01
 
 ### Added

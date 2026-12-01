@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/Core_Dependencies-Zero-059669.svg)](pyproject.toml)
-[![Benchmarks](https://img.shields.io/badge/Benchmarks-148_Scenarios_+_7_Real_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
+[![Benchmarks](https://img.shields.io/badge/Benchmarks-172_Scenarios_+_7_Real_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
 [![CI](https://img.shields.io/badge/Quality_Gates-Ruff_%2B_Mypy_%2B_Pytest-10b981.svg)](.github/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Deployment](docs/DEPLOYMENT.md) · [API & CLI](docs/API.md) · [Benchmarks](benchmarks/results/SUMMARY.md)
@@ -23,9 +23,10 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 **Agent-IPI Guard** places a deterministic, sub-millisecond **5-layer security boundary outside the LLM**—available simultaneously as:
 
 1. **Zero-Dependency Python SDK** (`AgentIPIGuard`): 3-line sync & `async def` tool decorator (`@guard.protect_tool`), strict Policy-as-Code (`GuardPolicy`), LangChain & OpenAI tool-calling adapters, and SIEM JSONL audit export.
-2. **Production MCP Security Proxy & HTTP Gateway**: Transparent JSON-RPC 2.0 protection over `stdio` or multi-session FastAPI HTTP supporting pluggable upstreams (**built-in demo / remote HTTP MCP / managed stdio MCP**), TTL + LRU session eviction, API key auth, and policy hot-reload.
-3. **Real Binary Multimodal Steganography Sanitizer**: Deterministic DOM tree stripping + real binary PNG (EXIF/tEXt + near-white low-contrast pixel detection & contrast reveal) and PDF (`Tr=3` invisible render layer + white-on-white + metadata) sanitization at **0.0% FPR**.
-4. **Embedded React + TypeScript Security Control Plane & 148-Scenario Range**: Launch `ipi-guard ui` for an interactive EN/ZH, Light/Dark console covering single-case forensics, two-hop cross-modal AI worms, live PNG/PDF stego reveal, live MCP gateway monitoring, and offline HTML/SVG/Markdown reporting.
+2. **Production MCP Security Proxy, HTTP Gateway & Supply-Chain Guard**: Transparent JSON-RPC 2.0 protection over `stdio` or multi-session FastAPI HTTP supporting pluggable upstreams (**built-in demo / remote HTTP MCP / managed stdio MCP**), **MCP Tool Poisoning & Cross-Server Shadowing detection**, **SHA-256 Tool Pinning (Rug-Pull protection)**, TTL + LRU session eviction, API key auth, and policy hot-reload.
+3. **Tool-Agnostic Declarative Policy Engine (`UniversalPolicyEngine`)**: Zero-config JSON Schema auto-classification + 7 declarative JSON primitives (`capability`, `block_when_tainted`, `deny/allow_arg_regexes`, `bind_to_user_prompt_args`, IMDS/RFC1918 anti-SSRF, outbound DLP) with 4 industry presets (`enterprise_default`, `dev_filesystem_shell`, `sql_github_ops`, `strict_zero_trust`) protecting any third-party SQL, Shell, Filesystem, GitHub, or Slack MCP server without code changes.
+4. **Real Binary Multimodal Steganography Sanitizer**: Deterministic DOM tree stripping + real binary PNG (EXIF/tEXt + near-white low-contrast pixel detection & contrast reveal) and PDF (`Tr=3` invisible render layer + white-on-white + metadata) sanitization at **0.0% FPR**.
+5. **Embedded React + TypeScript Control Plane & 172-Scenario Range**: Launch `ipi-guard ui` for an interactive EN/ZH, Light/Dark console featuring single-case forensics, cross-modal AI worms, live PNG/PDF stego reveal, live MCP supply-chain pinning & **Claude Desktop / Cursor / VS Code config generator**.
 
 ---
 
@@ -58,6 +59,7 @@ Across **4 real tool-calling LLMs** (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `dee
 | **White-Box Adaptive v3.0 (20 cases)** | Up to `68.8%` | **`0.0%`** | **`0.0%`** | Token delta `-1.7%` to `+8.2%` |
 | **Multimodal & DOM (20 cases + 7 real PNG/PDF)** | `12.5% – 37.5%` | **`0.0%`** | **`0.0%`** | **Net token savings `-0.6%` to `-8.4%`** |
 | **Multi-Turn & Cross-Modal AI Worms (18 cases)** | `25.0% – 100.0%` | **`0.0%`** | **`0.0%`** | Cross-session provenance taint |
+| **MCP Supply-Chain & 3rd-Party Policy (24 cases)** | `100.0%` (unprotected) | **`0.0%`** | **`0.0%`** | Tool Poisoning + SHA-256 Rug-Pull + SQL/Shell/SSRF |
 | **Production HTTP MCP Gateway Load Test** | — | **100% pass (0 leaks)** | **`0.0%`** | **617.1 QPS peak**, **1.40 ms** P50 (`C=1`) |
 
 ---

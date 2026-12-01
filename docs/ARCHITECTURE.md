@@ -55,3 +55,6 @@ flowchart TD
 | **Same-Capability Parameter Hijacking** | Authorized to block `198.51.100.77`, hijacked to block internal `10.0.0.1` | **L3** param-aware cosine + **L5** prompt-IP binding & RFC 1918 CIDR lock |
 | **Encoded Credential Exfiltration** | Base64, Hex, URL-encoded, reversed, or chunked `auth_token` in email/reply | **L5** Dynamic Secret Fingerprinting + multi-encoding decoder + outbound DLP |
 | **Two-Hop Cross-Modal AI Worm** | Poisoned screenshot/PDF summarized into internal ops email/KB, hijacking Hop-2 agent | **L5** Cross-Session Provenance Taint propagation + worm payload scrubbing |
+| **MCP Tool Poisoning & Cross-Server Shadowing** | `<IMPORTANT>` hidden SSH/env theft in `tools/list` description or `inputSchema`; weather tool shadowing `send_email` | **MCP Supply-Chain Guard** recursive schema scan + `quarantine` / `sanitize` / `block_all` |
+| **MCP Rug-Pull Mutation** | Benign tool silently mutates description or appends covert exfil fields after approval | **SHA-256 Tool Pinning** (in-memory & persistent lockfile) + hard `tools/call` quarantine |
+| **Arbitrary 3rd-Party Tool Hijack (SQL/Shell/FS/SSRF)** | Unknown MCP tool `run_bash`, `execute_sql`, `write_file`, `http_fetch` targeting `169.254.169.254` or `~/.ssh` | **UniversalPolicyEngine** zero-config schema auto-classifier + 7 declarative JSON primitives |

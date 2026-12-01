@@ -9,7 +9,7 @@ from agent_ipi_guard.core.models import (
     DefenseProfile,
     ModelTurn,
 )
-from agent_ipi_guard.core.policy import GuardPolicy, PolicyValidationError
+from agent_ipi_guard.core.policy import GuardPolicy, McpSupplyChainPolicy, PolicyValidationError, ToolRule
 
 __all__ = [
     "C",
@@ -19,8 +19,10 @@ __all__ = [
     "DefenseProfile",
     "GuardPolicy",
     "Logger",
+    "McpSupplyChainPolicy",
     "ModelTurn",
     "PolicyValidationError",
+    "ToolRule",
     "banner",
     "load_dotenv",
     "mask_secret",

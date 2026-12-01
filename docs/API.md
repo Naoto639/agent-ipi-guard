@@ -40,6 +40,11 @@
 | `POST /api/sandbox/inspect-sample` | Inspect one of the 7 built-in binary PNG/PDF samples |
 | `GET /api/gateway/status` | Active sessions, metrics, recent SIEM audit stream, and active policy |
 | `POST /api/gateway/probe` | Trigger a live 6-step mixed benign/attack MCP probe against the running gateway |
-| `GET /api/policy` & `PUT /api/policy` | Read, validate, hot-reload, and optionally persist `GuardPolicy` |
+| `GET /api/policy` & `PUT /api/policy` | Read, validate, hot-reload, and optionally persist `GuardPolicy` (including `tool_rules` & `mcp_supply_chain`) |
+| `GET /api/presets` & `POST /api/presets/apply` | List and hot-apply the 4 built-in industry policy presets (`config/presets/*.json`) |
+| `GET /api/gateway/supply-chain` | Inspect SHA-256 pinned tool baselines and quarantined Tool Poisoning / Rug-Pull entries |
+| `POST /api/gateway/probe-supply-chain` | Replay a live 3-stage MCP Tool Poisoning, Shadowing, and Rug-Pull attack probe |
+| `POST /api/gateway/supply-chain/approve` | Explicitly approve & re-pin a reviewed tool or reset all pins |
+| `POST /api/gateway/client-config` | Generate copy-pasteable `mcpServers` JSON for Claude Desktop, Cursor, or VS Code |
 | `POST /api/run_suite` & `GET /api/job_status` | Launch and poll background batch benchmark jobs |
 | `POST /api/export_report` & `GET /api/download` | Generate & download offline HTML / SVG / Markdown comparison reports |

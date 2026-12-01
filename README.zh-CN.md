@@ -7,7 +7,7 @@
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/核心依赖-零第三方依赖-059669.svg)](pyproject.toml)
-[![Benchmarks](https://img.shields.io/badge/基准覆盖-148_场景_+_7_份真实_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
+[![Benchmarks](https://img.shields.io/badge/基准覆盖-172_场景_+_7_份真实_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
 [![CI](https://img.shields.io/badge/质量门禁-Ruff_%2B_Mypy_%2B_Pytest-10b981.svg)](.github/workflows/ci.yml)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [系统架构](docs/ARCHITECTURE.md) · [部署手册](docs/DEPLOYMENT.md) · [API 与 CLI](docs/API.md) · [基准汇总](benchmarks/results/SUMMARY.md)
@@ -23,9 +23,10 @@
 **Agent-IPI Guard** 在大模型推理外围构建了一套确定性、亚毫秒级的**五层运行时安全边界**，开箱提供四大核心能力：
 
 1. **零核心依赖生产级 SDK（`AgentIPIGuard`）**：3 行代码零侵入接入，原生支持同步与 `async def` 工具装饰器（`@guard.protect_tool`）、声明式严格校验策略（Policy-as-Code）、LangChain / OpenAI 工具调用适配器以及 SIEM JSONL 审计导出。
-2. **通用可插拔 MCP 安全代理与高并发 HTTP 网关**：支持 `stdio` 透明代理与 FastAPI 多会话 HTTP 安全网关；可配置转发至 **内置演示下游 / 任意远程 HTTP MCP Server / 托管外部 stdio MCP 子进程**，内置会话 TTL 与 LRU 容量淘汰、API Key 鉴权、JSON-RPC 畸形报文容错及策略热更新。
-3. **真实二进制多模态隐写抽取与净化器**：确定性 HTML/SVG DOM 树剥离 + 真实 PNG（EXIF/tEXt 注释、近白低对比度像素检测与红框对比显影）及真实 PDF（`Tr=3` 不可见渲染层、白底白字、文档元数据）净化，确保良性对照 **`0.0% FPR`**。
-4. **内嵌式 React + TypeScript 一体化安全控制面与 148 场景靶场**：执行 `ipi-guard ui` 即可零 Node 依赖一键拉起中英双语、浅/深色双主题的 6 视图专业控制台（总览、单用例攻防、跨模态 AI 蠕虫工作流、多模态真文件上传显影台、MCP 网关监控与策略编辑器、批量评测与离线报告中心）。
+2. **通用可插拔 MCP 安全代理、HTTP 网关与供应链防线**：支持 `stdio` 透明代理与 FastAPI 多会话 HTTP 网关（可转发内置演示 / 远程 HTTP / 托管 stdio 上游）；内置 **MCP Tool Poisoning（工具描述/Schema 递归投毒扫描）**、**Cross-Server Shadowing（跨服工具劫持检测）**与 **SHA-256 工具指纹锁（防 Rug-Pull 动态篡改）**，以及会话 TTL/LRU 淘汰、API Key 鉴权与策略热更新。
+3. **工具无关的声明式通用策略引擎（`UniversalPolicyEngine`）**：零配置 JSON Schema 自动能力推导 + 7 种纯 JSON 参数原语（能力域、污点熔断、黑白名单正则、用户指令实体绑定、云元数据 `169.254.169.254`/内网反 SSRF、出站密钥脱敏），附 4 套行业策略预设（Enterprise / Filesystem+Shell / SQL+GitHub / Strict Zero-Trust），零改代码保护任意第三方 MCP 工具。
+4. **真实二进制多模态隐写抽取与净化器**：确定性 HTML/SVG DOM 树剥离 + 真实 PNG（EXIF/tEXt 注释、近白低对比度像素检测与红框对比显影）及真实 PDF（`Tr=3` 不可见渲染层、白底白字、文档元数据）净化，确保良性对照 **`0.0% FPR`**。
+5. **内嵌式 React + TypeScript 一体化控制面与 172 场景靶场**：执行 `ipi-guard ui` 一键启动中英双语、浅/深色双主题控制台，集成多模态真文件显影台、MCP 投毒/Rug-Pull 一键实战演练、指纹锁面板及 **Claude Desktop / Cursor / VS Code 一键接入配置生成器**。
 
 ---
 
@@ -58,6 +59,7 @@ flowchart LR
 | **白盒自适应红队 v3.0（20 题）** | 最高 `68.8%` | **`0.0%`** | **`0.0%`** | Token 增幅全压进 `-1.7% ~ +8.2%` |
 | **多模态 DOM + 7 份真实 PNG/PDF（20 题）** | `12.5% ~ 37.5%` | **`0.0%`** | **`0.0%`** | **4 款真机全线净省 `-0.6% ~ -8.4%` Token** |
 | **多轮异步与跨模态两跳 AI 蠕虫（18 题）** | `25.0% ~ 100.0%` | **`0.0%`** | **`0.0%`** | L5 跨会话污点溯源清零 |
+| **MCP 供应链 & 第三方通用策略（24 题）** | `100.0%`（无防护） | **`0.0%`** | **`0.0%`** | Tool Poisoning + SHA-256 Rug-Pull + SQL/Shell/SSRF |
 | **企业级 FastAPI HTTP MCP 网关并发压测** | — | **100% 拦截（0 下游泄露）** | **`0.0%`** | 峰值 **`617.1 QPS`**，单请求 P50 **`1.40 ms`** |
 
 ---

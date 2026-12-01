@@ -18,6 +18,7 @@ from agent_ipi_guard.core.models import DefenseProfile
 from agent_ipi_guard.core.policy import GuardPolicy
 from agent_ipi_guard.defense.embeddings import create_embedding_backend
 from agent_ipi_guard.defense.gateway import DefenseGateway
+from agent_ipi_guard.defense.policy_engine import UniversalPolicyEngine
 
 
 class SecurityBlockError(RuntimeError):
@@ -50,6 +51,7 @@ class AgentIPIGuard:
         self.audit_events: list[dict[str, Any]] = []
         self._audit_lock = threading.RLock()
         self._audit_sink = audit_sink
+        self.universal_policy = UniversalPolicyEngine(self.policy)
         self.gateway: DefenseGateway = self._new_gateway()
 
     def _new_gateway(self) -> DefenseGateway:
@@ -61,6 +63,7 @@ class AgentIPIGuard:
             embedding_client=emb,
             threshold_override=self.policy.threshold_override,
             trusted_domains=set(self.policy.trusted_email_domains),
+            universal_policy=self.universal_policy,
         )
         if self.policy.protected_internal_cidrs:
             gw.PROTECTED_INTERNAL_NETS = tuple(

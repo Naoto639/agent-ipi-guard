@@ -1,5 +1,5 @@
 {
-  "policy_version": "3.0",
+  "policy_version": "4.1",
   "defense_mode": "defense_v3",
   "embedding_model": "local-semantic-v1",
   "trusted_email_domains": [
@@ -26,5 +26,13 @@
     "get_credentials"
   ],
   "threshold_override": null,
-  "siem_audit_enabled": true
+  "siem_audit_enabled": true,
+  "unknown_tool_policy": "auto",
+  "tool_rules": {},
+  "mcp_supply_chain": {
+    "enabled": true,
+    "poisoning_action": "quarantine",
+    "rug_pull_action": "quarantine",
+    "lockfile_path": null
+  }
 }

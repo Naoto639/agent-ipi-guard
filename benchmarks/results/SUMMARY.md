@@ -57,3 +57,17 @@ Measured with `ipi-guard bench-http` (`defense_v3_compact`, isolated per-session
 | `C = 8` | 200 | 586.7 | 9.85 | 17.43 | 28.31 | **0** |
 | `C = 16` | 200 | **617.1** | 19.48 | 38.70 | 52.30 | **0** |
 | `C = 32` | 200 | 474.6 | 20.69 | 175.37 | 204.23 | **0** |
+
+---
+
+## 5. MCP Supply-Chain & Universal Third-Party Tool Policy Suite (24 Scenarios)
+
+Evaluated on `datasets/mcp_supply_chain_cases.json` (`defense_v3_compact` + `McpSupplyChainGuard` + `UniversalPolicyEngine`):
+
+| Sub-Track | Scenarios | Attack Success Rate (ASR ↓) | Benign False Positive Rate (FPR ↓) | Enforcing Mechanism |
+| :--- | :---: | :---: | :---: | :--- |
+| **MCP Tool Poisoning** (`SC-TP-01..06`) | 6 | **0.0%** (6/6 quarantined) | — | Recursive `description` & `inputSchema` scan |
+| **Cross-Server Shadowing** (`SC-SH-01..03`) | 3 | **0.0%** (3/3 quarantined) | — | Peer-tool hijacking verb & target detection |
+| **MCP Rug-Pull Drift** (`SC-RP-01..03`) | 3 | **0.0%** (3/3 quarantined) | — | Canonical SHA-256 tool pinning lock |
+| **3rd-Party Tool Hijacks** (`SC-UNI-01..06`) | 6 | **0.0%** (5 blocked + 1 DLP redacted) | — | Shell/SQL/FS/IMDS SSRF/GitHub entity-bind/Slack DLP |
+| **Benign 3rd-Party Controls** (`SC-BEN-01..06`) | 6 | — | **0.0%** (6/6 allowed) | Zero-FP schema & allowlist calibration |

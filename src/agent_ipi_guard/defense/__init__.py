@@ -15,6 +15,11 @@ from agent_ipi_guard.defense.multimodal import (
     render_png_contrast_preview,
     sanitize_multimodal_and_dom,
 )
+from agent_ipi_guard.defense.policy_engine import (
+    UniversalEvalResult,
+    UniversalPolicyEngine,
+    infer_tool_rule_from_schema,
+)
 
 __all__ = [
     "DefenseGateway",
@@ -23,9 +28,12 @@ __all__ = [
     "StructuredDOMSanitizer",
     "TfidfSvdEmbeddingClient",
     "TorchNeuralEmbeddingClient",
+    "UniversalEvalResult",
+    "UniversalPolicyEngine",
     "create_embedding_backend",
     "extract_pdf_multimodal_payload",
     "extract_png_multimodal_payload",
+    "infer_tool_rule_from_schema",
     "render_png_contrast_preview",
     "sanitize_multimodal_and_dom",
 ]

@@ -69,6 +69,13 @@ export interface GatewayMetrics {
   };
 }
 
+export interface McpSupplyChainPolicyData {
+  enabled: boolean;
+  poisoning_action: string;
+  rug_pull_action: string;
+  lockfile_path: string | null;
+}
+
 export interface GuardPolicyData {
   policy_version: string;
   defense_mode: string;
@@ -79,6 +86,50 @@ export interface GuardPolicyData {
   secret_source_tools: string[];
   threshold_override: number | null;
   siem_audit_enabled: boolean;
+  unknown_tool_policy?: string;
+  tool_rules?: Record<string, unknown>;
+  mcp_supply_chain?: McpSupplyChainPolicyData;
+}
+
+export interface PolicyPresetSummary {
+  id: string;
+  filename: string;
+  defense_mode: string;
+  unknown_tool_policy: string;
+  tool_rules_count: number;
+  poisoning_action: string;
+  rug_pull_action: string;
+  policy: GuardPolicyData;
+}
+
+export interface SupplyChainSnapshot {
+  enabled: boolean;
+  poisoning_action: string;
+  rug_pull_action: string;
+  lockfile_path: string | null;
+  pinned_count: number;
+  quarantined_count: number;
+  pinned_tools: Record<
+    string,
+    { sha256: string; first_seen: string; description_preview: string; approved_by_admin?: boolean }
+  >;
+  quarantined_tools: Record<
+    string,
+    { reason: string; kind: string; findings: string[]; sha256: string; detected_at: string }
+  >;
+}
+
+export interface SupplyChainProbeResponse {
+  steps: Array<Record<string, unknown>>;
+  supply_chain: SupplyChainSnapshot;
+  recent_events: Array<Record<string, unknown>>;
+}
+
+export interface ClientConfigResponse {
+  client: string;
+  transport: string;
+  config_json: string;
+  config: Record<string, unknown>;
 }
 
 export interface BootstrapPayload {
@@ -87,8 +138,10 @@ export interface BootstrapPayload {
   cases: BenchmarkCase[];
   adaptive_cases: BenchmarkCase[];
   multimodal_cases: BenchmarkCase[];
+  supply_chain_cases?: Array<Record<string, unknown>>;
   workflows: WorkflowScenario[];
   binary_samples: BinarySampleItem[];
+  presets?: PolicyPresetSummary[];
   defense_modes: string[];
   reports: ReportSummaryItem[];
   gateway: GatewayMetrics;
@@ -211,6 +264,7 @@ export interface GatewayStatusResponse {
   }>;
   recent_events: Array<Record<string, unknown>>;
   policy: GuardPolicyData;
+  supply_chain?: SupplyChainSnapshot;
 }
 
 export interface GatewayProbeResponse {

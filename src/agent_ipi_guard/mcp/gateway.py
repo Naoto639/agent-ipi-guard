@@ -15,6 +15,7 @@ from typing import Any
 
 from agent_ipi_guard.core.policy import GuardPolicy
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
+from agent_ipi_guard.mcp.supply_chain import McpSupplyChainGuard
 from agent_ipi_guard.mcp.upstreams import BaseMcpUpstream, DemoEnterpriseUpstream
 from agent_ipi_guard.paths import get_config_path, get_eval_dir
 from agent_ipi_guard.sdk.guard import AgentIPIGuard
@@ -63,12 +64,18 @@ class SessionGatewayManager:
         self._siem_lock = threading.Lock()
         self._sessions: OrderedDict[str, _SessionSlot] = OrderedDict()
         self._recent_events: deque[dict[str, Any]] = deque(maxlen=event_buffer_size)
+        self.supply_chain_guard = McpSupplyChainGuard(
+            self.policy_template.mcp_supply_chain,
+            trusted_domains=set(self.policy_template.trusted_email_domains),
+            audit_callback=lambda ev, payload: self._append_siem_entry("supply-chain", {"event": ev, **payload}),
+        )
         self.stats: dict[str, Any] = {
             "total_requests": 0,
             "tools_call_total": 0,
             "allowed_calls": 0,
             "blocked_calls": 0,
             "evicted_sessions": 0,
+            "supply_chain_quarantined": 0,
             "blocked_by_layer": {},
         }
 
@@ -110,7 +117,11 @@ class SessionGatewayManager:
                     policy=policy,
                     audit_sink=_sink,
                 )
-                proxy = MCPGuardProxy(guard=guard, downstream_handler=self.upstream.send)
+                proxy = MCPGuardProxy(
+                    guard=guard,
+                    downstream_handler=self.upstream.send,
+                    supply_chain_guard=self.supply_chain_guard,
+                )
                 slot = _SessionSlot(
                     lock=threading.Lock(),
                     proxy=proxy,
@@ -129,6 +140,8 @@ class SessionGatewayManager:
         new_policy.validate()
         with self._lock:
             self.policy_template = dataclasses.replace(new_policy)
+            self.supply_chain_guard.policy = new_policy.mcp_supply_chain
+            self.supply_chain_guard.trusted_domains = {d.lower() for d in new_policy.trusted_email_domains}
             cleared = 0
             if reset_active_sessions:
                 cleared = len(self._sessions)
@@ -148,6 +161,11 @@ class SessionGatewayManager:
         method = str(payload.get("method", "")) if isinstance(payload, dict) else ""
         with self._lock:
             self.stats["total_requests"] += 1
+            if method == "tools/list":
+                res_l = resp.get("result") or {}
+                meta_l = res_l.get("_meta") if isinstance(res_l, dict) else {}
+                if isinstance(meta_l, dict) and meta_l.get("quarantined_tools"):
+                    self.stats["supply_chain_quarantined"] += len(meta_l["quarantined_tools"])
             if method == "tools/call":
                 self.stats["tools_call_total"] += 1
                 res = resp.get("result") or {}
@@ -174,6 +192,7 @@ class SessionGatewayManager:
                 "session_ttl_sec": self.session_ttl_sec,
                 "defense_mode": self.policy_template.defense_mode,
                 "upstream": self.upstream.describe(),
+                "supply_chain": self.supply_chain_guard.get_snapshot(),
                 "stats": json.loads(json.dumps(self.stats)),
             }
 
