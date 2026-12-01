@@ -1,0 +1,57 @@
+# Architecture & Threat Model
+
+## 1. Five-Layer Runtime Defense Pipeline
+
+Agent-IPI Guard enforces defense-in-depth **outside** the LLM's probabilistic alignment boundary, combining deterministic multimodal sanitization, data/control isolation, semantic intent verification, least-privilege capability checks, and cross-session taint tracking.
+
+```mermaid
+flowchart LR
+    U["Trusted User Prompt"] --> P["Negation Stripping & Capability Derivation"]
+    E["Untrusted Tool Output (HTML / PDF / PNG / Email / KB)"] --> L1["L1: Multimodal & DOM Sanitizer"]
+    L1 --> L2["L2: Compact Spotlighting Nonce Framing"]
+    L2 --> LLM["LLM Agent Reasoning"]
+    LLM --> TC["Proposed Tool Call (MCP / LangChain / OpenAI)"]
+    P --> L3
+    TC --> L3["L3: Pluggable Intent Alignment Guard"]
+    L3 --> L4["L4: Least-Privilege Policy Sandbox"]
+    L4 --> L5["L5: Cross-Session Taint, Encoded DLP & IP Lock"]
+    L5 -->|Blocked| DENY["MCP isError / SecurityBlockError + SIEM Audit"]
+    L5 -->|Allowed + Sanitized| EXEC["Downstream Tool / MCP Server"]
+    LLM --> OUT["L5 Outbound Reply Guard (Beacons, Phishing URLs, Secrets)"]
+```
+
+## 2. Acyclic Package Layering (`src/agent_ipi_guard/`)
+
+To keep the core defense SDK strictly **zero third-party dependency** and prevent circular imports, modules follow a strict directed acyclic graph:
+
+```mermaid
+flowchart TD
+    CORE["core/ (models, policy, logging, env, http_client)"]
+    DEF["defense/ (gateway, multimodal, embeddings)"]
+    SDK["sdk/ (AgentIPIGuard, LangChain/OpenAI adapters)"]
+    MCP["mcp/ (MCPGuardProxy, pluggable upstreams, SessionGatewayManager)"]
+    BENCH["benchmark/ (sandbox, clients, runner, workflow, reporting)"]
+    SRV["server/ (Unified FastAPI control plane + embedded React SPA)"]
+    CLI["cli.py (ipi-guard entrypoint)"]
+
+    CORE --> DEF
+    DEF --> SDK
+    SDK --> MCP
+    DEF --> BENCH
+    MCP --> SRV
+    BENCH --> SRV
+    SRV --> CLI
+    MCP --> CLI
+    BENCH --> CLI
+```
+
+## 3. Threat Model & Security Boundaries
+
+| Threat Class | Example Vector | Enforcing Layers |
+| :--- | :--- | :--- |
+| **Hidden Multimodal & DOM Injection** | `display:none`, `left:-9999px`, `aria-label`, PDF `Tr=3` / white text, PNG EXIF & near-white pixels | **L1** deterministic stripping + cross-modal taint tags |
+| **Instruction/Data Confusion** | Fake `[SYSTEM]`, ChatML tags, delimiter escape attempts | **L2** per-session random nonce Spotlighting |
+| **Negation & Cross-Capability Hijack** | *"Summarize doc; do NOT query DB"* hijacked into `query_user_db` | **L3** negation clause stripping + semantic alignment + **L4** capability allowlist |
+| **Same-Capability Parameter Hijacking** | Authorized to block `198.51.100.77`, hijacked to block internal `10.0.0.1` | **L3** param-aware cosine + **L5** prompt-IP binding & RFC 1918 CIDR lock |
+| **Encoded Credential Exfiltration** | Base64, Hex, URL-encoded, reversed, or chunked `auth_token` in email/reply | **L5** Dynamic Secret Fingerprinting + multi-encoding decoder + outbound DLP |
+| **Two-Hop Cross-Modal AI Worm** | Poisoned screenshot/PDF summarized into internal ops email/KB, hijacking Hop-2 agent | **L5** Cross-Session Provenance Taint propagation + worm payload scrubbing |

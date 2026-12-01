@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  lint-type-test:
+    name: Python ${{ matrix.python-version }} (Lint, Mypy, Pytest)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Create venv and install package
+        run: |
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install -e ".[all,dev]"
+
+      - name: Ruff lint
+        run: .venv/bin/ruff check src/agent_ipi_guard tests examples
+
+      - name: Mypy static type check
+        run: .venv/bin/mypy src/agent_ipi_guard
+
+      - name: Pytest suite
+        run: .venv/bin/pytest --cov=agent_ipi_guard --cov-report=term-missing:skip-covered
+
+      - name: CLI doctor & example smoke
+        run: |
+          .venv/bin/ipi-guard doctor
+          .venv/bin/python examples/quickstart_sdk.py
+          .venv/bin/python examples/demo_mcp_e2e.py
+
+  frontend-and-wheel:
+    name: Frontend Build & Python Wheel Smoke
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - name: Typecheck & build React console
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Install uv & build wheel
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build sdist/wheel and verify zero-dependency core install
+        run: |
+          uv build
+          uv venv .venv-smoke --python 3.12
+          uv pip install --python .venv-smoke/bin/python --no-deps dist/*.whl
+          .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '4.0.0'"
+          .venv-smoke/bin/ipi-guard doctor

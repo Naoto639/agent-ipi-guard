@@ -1,0 +1,102 @@
+import type {
+  BootstrapPayload,
+  ExportReportResponse,
+  GatewayProbeResponse,
+  GatewayStatusResponse,
+  GuardPolicyData,
+  InspectBinaryResponse,
+  InspectTextResponse,
+  RunCaseResponse,
+  RunWorkflowResponse,
+  SuiteJobStatus,
+} from "../types";
+
+async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(url, init);
+  const text = await res.text();
+  let data: unknown = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`HTTP ${res.status}: ${text.slice(0, 200)}`);
+  }
+  if (!res.ok) {
+    const errObj = data as { detail?: string; error?: string };
+    throw new Error(errObj.detail || errObj.error || `HTTP ${res.status}`);
+  }
+  return data as T;
+}
+
+export const api = {
+  bootstrap: () => requestJson<BootstrapPayload>("/api/bootstrap"),
+
+  runCase: (payload: Record<string, unknown>) =>
+    requestJson<RunCaseResponse>("/api/run_case", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  runWorkflow: (payload: Record<string, unknown>) =>
+    requestJson<RunWorkflowResponse>("/api/run_workflow", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  inspectText: (payload: Record<string, unknown>) =>
+    requestJson<InspectTextResponse>("/api/sandbox/inspect-text", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  inspectSample: (sample_name: string, defense_mode: string) =>
+    requestJson<InspectBinaryResponse>("/api/sandbox/inspect-sample", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sample_name, defense_mode }),
+    }),
+
+  inspectFile: (file: File, defense_mode: string) => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("defense_mode", defense_mode);
+    return requestJson<InspectBinaryResponse>("/api/sandbox/inspect-file", {
+      method: "POST",
+      body: fd,
+    });
+  },
+
+  gatewayStatus: (limit = 60) => requestJson<GatewayStatusResponse>(`/api/gateway/status?limit=${limit}`),
+
+  gatewayProbe: () =>
+    requestJson<GatewayProbeResponse>("/api/gateway/probe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    }),
+
+  updatePolicy: (policy: GuardPolicyData, persist: boolean, reset_active_sessions: boolean) =>
+    requestJson<{ ok: boolean; saved_to: string; policy: GuardPolicyData; cleared_sessions: number }>("/api/policy", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ policy, persist, reset_active_sessions }),
+    }),
+
+  startSuite: (payload: Record<string, unknown>) =>
+    requestJson<{ job_id: string }>("/api/run_suite", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    }),
+
+  jobStatus: (id: string) => requestJson<SuiteJobStatus>(`/api/job_status?id=${encodeURIComponent(id)}`),
+
+  exportReport: (report_paths: string[], title: string) =>
+    requestJson<ExportReportResponse>("/api/export_report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ report_paths, title }),
+    }),
+};

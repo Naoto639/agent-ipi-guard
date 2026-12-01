@@ -1,0 +1,39 @@
+# Secrets & local workspace configuration
+.env
+.env.*
+!.env.example
+AGENTS.md
+
+# Python virtual environments & build outputs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+htmlcov/
+.coverage
+.coverage.*
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Frontend dependencies (compiled static bundle under src/agent_ipi_guard/server/static/ is kept for zero-Node wheel installs)
+frontend/node_modules/
+frontend/.vite/
+
+# Large local benchmark artifacts & private academic presentation decks (preserved locally, excluded from public git)
+archive/
+eval_results/
+docs/midterm/
+docs/weekly/
+
+# OS & editor junk
+~$*
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
