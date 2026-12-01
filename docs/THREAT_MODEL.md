@@ -67,7 +67,7 @@ Agent-IPI Guard **does NOT** claim to stop the following threat classes on its o
 
 ## 4. Objective Competitive Comparison Matrix
 
-| Capability | **Agent-IPI Guard v5.0** | **Meta LlamaFirewall** | **Invariant Guardrails / mcp-scan** | **NVIDIA NeMo Guardrails** | **Lakera Guard** |
+| Capability | **Agent-IPI Guard v5.1** | **Meta LlamaFirewall** | **Invariant Guardrails / mcp-scan** | **NVIDIA NeMo Guardrails** | **Lakera Guard** |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Core Runtime Dependencies** | **Zero (Pure Python Stdlib)** | PyTorch / HF Models | Python + Invariant Engine | Colang + LangChain + LLM | Closed SaaS API |
 | **Sub-ms Deterministic Runtime Gate** | Yes (`< 1 ms` core) | No (ML inference latency) | Yes (policy rules) | Partial (often LLM calls) | Network RTT |

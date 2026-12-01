@@ -34,10 +34,10 @@ pnpm build      # Compiles production bundle directly into src/agent_ipi_guard/s
 Before opening a pull request, ensure every check passes cleanly:
 
 ```bash
-ruff check src/agent_ipi_guard tests examples
+ruff check src/agent_ipi_guard tests examples benchmarks/external
 mypy src/agent_ipi_guard
 pytest --cov=agent_ipi_guard
-cd frontend && pnpm build
+cd frontend && pnpm typecheck && pnpm build
 ```
 
 ## Architecture Guidelines

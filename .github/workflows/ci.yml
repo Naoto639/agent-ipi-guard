@@ -5,15 +5,20 @@ on:
     branches: [main, master]
   pull_request:
     branches: [main, master]
+  workflow_dispatch:
 
 jobs:
   lint-type-test:
-    name: Python ${{ matrix.python-version }} (Lint, Mypy, Pytest)
-    runs-on: ubuntu-latest
+    name: Python ${{ matrix.python-version }} on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python-version: ["3.10", "3.11", "3.12", "3.13"]
+        include:
+          - os: windows-latest
+            python-version: "3.12"
 
     steps:
       - uses: actions/checkout@v4
@@ -32,34 +37,34 @@ jobs:
           uv pip install -e ".[all,dev]"
 
       - name: Ruff lint
-        run: .venv/bin/ruff check src/agent_ipi_guard tests examples
+        run: uv run --no-sync ruff check src/agent_ipi_guard tests examples benchmarks/external
 
       - name: Mypy static type check
-        run: .venv/bin/mypy src/agent_ipi_guard
+        run: uv run --no-sync mypy src/agent_ipi_guard
 
       - name: Pytest suite
-        run: .venv/bin/pytest --cov=agent_ipi_guard --cov-report=term-missing:skip-covered
+        run: uv run --no-sync pytest --cov=agent_ipi_guard --cov-report=term-missing:skip-covered
 
-      - name: CLI doctor & example smoke
+      - name: CLI doctor, examples & external benchmark smoke
         run: |
-          .venv/bin/ipi-guard doctor
-          .venv/bin/python examples/quickstart_sdk.py
-          .venv/bin/python examples/demo_mcp_e2e.py
-          .venv/bin/python examples/demo_mcp_supply_chain.py
+          uv run --no-sync ipi-guard doctor
+          uv run --no-sync python examples/quickstart_sdk.py
+          uv run --no-sync python examples/demo_mcp_e2e.py
+          uv run --no-sync python examples/demo_mcp_supply_chain.py
+          uv run --no-sync python examples/demo_v5_all_in_one.py
+          uv run --no-sync python benchmarks/external/run_external_eval.py --suite all
 
   frontend-and-wheel:
-    name: Frontend Build & Python Wheel Smoke
+    name: Frontend Build, npx Launcher & Isolated Wheel Smoke
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 12
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "pnpm"
@@ -69,10 +74,10 @@ jobs:
         working-directory: frontend
         run: |
           pnpm install --frozen-lockfile
+          pnpm typecheck
           pnpm build
 
-      - name: Install uv & build wheel
-        uses: astral-sh/setup-uv@v5
+      - uses: astral-sh/setup-uv@v5
 
       - name: Build sdist/wheel and verify zero-dependency core install outside repo
         run: |
@@ -80,4 +85,5 @@ jobs:
           uv venv .venv-smoke --python 3.12
           uv pip install --python .venv-smoke/bin/python --no-deps dist/*.whl
           .venv-smoke/bin/python -c "import agent_ipi_guard as g; assert g.__version__ == '5.1.0'"
-          (cd /tmp && "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -c "import json, subprocess; d = json.loads(subprocess.check_output(['$GITHUB_WORKSPACE/.venv-smoke/bin/ipi-guard', 'doctor'], text=True)); assert d['policy_exists'] and d['policy_schema_ready'] and len(d['presets_found']) >= 4")
+          (cd /tmp && "$GITHUB_WORKSPACE/.venv-smoke/bin/python" -c "import json, subprocess; d = json.loads(subprocess.check_output(['$GITHUB_WORKSPACE/.venv-smoke/bin/ipi-guard', 'doctor'], text=True)); assert d['policy_exists'] and d['policy_schema_ready'] and len(d['presets_found']) >= 4 and d['neural_weights_npz']")
+          PATH="$GITHUB_WORKSPACE/.venv-smoke/bin:$PATH" node packages/npx-cli/bin/agent-ipi-guard.mjs --version

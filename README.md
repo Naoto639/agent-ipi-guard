@@ -82,11 +82,16 @@ Across **4 real tool-calling LLMs** (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `dee
 
 ### 1. Installation
 
-```bash
-# Core 5-layer SDK & stdio MCP proxy (zero third-party dependencies)
-pip install -e .
+Install directly from GitHub (no PyPI dependency required) or local clone:
 
-# Full installation (FastAPI control plane, HTTP MCP gateway, multimodal PNG/PDF, neural L3)
+```bash
+# Zero-dependency core SDK, stdio MCP proxy, scanner & IDE hooks (direct from GitHub)
+pip install "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git"
+
+# Or zero-install one-shot run with uvx:
+uvx --from "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git" ipi-guard doctor
+
+# Full local clone with FastAPI control plane, Streamable HTTP gateway, multimodal PNG/PDF & neural L3:
 pip install -e ".[all]"
 ```
 
@@ -200,7 +205,7 @@ docker compose up --build -d
 ├── models/              # 763 KB fp16 dual-tower neural intent weights (.npz / .pt)
 ├── config/              # Declarative Policy-as-Code template (guard_policy.json)
 ├── examples/            # Runnable SDK, MCP E2E, and multimodal binary examples
-├── tests/               # Full pytest suite (unit, async SDK, 148-case regression, MCP E2E, FastAPI API)
+├── tests/               # 116 automated tests (unit, async SDK, 172-case regression, Red-Team/ReDoS/Fuzz, MCP E2E, FastAPI API)
 ├── benchmarks/results/  # Curated cross-model benchmark summaries
 └── docs/                # Architecture, Deployment, and API/CLI documentation
 ```
@@ -210,11 +215,18 @@ docker compose up --build -d
 ## Development & Quality Gates
 
 ```bash
-ruff check src/agent_ipi_guard tests examples
+ruff check src/agent_ipi_guard tests examples benchmarks/external
 mypy src/agent_ipi_guard
 pytest --cov=agent_ipi_guard
-cd frontend && pnpm install --frozen-lockfile && pnpm build
+python examples/demo_v5_all_in_one.py
+cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
 ```
+
+---
+
+## Project Stability & Citation
+
+**Agent-IPI Guard v5.1.0** is published as a **feature-complete, zero-dependency, self-contained release** engineered for long-term reproducibility without third-party dependency churn. Forks and self-hosted deployments are warmly welcomed under the [Apache-2.0 License](LICENSE). Use GitHub's **"Cite this repository"** button ([`CITATION.cff`](CITATION.cff)) for BibTeX export.
 
 ---
 

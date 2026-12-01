@@ -4,8 +4,10 @@
 
 | Version | Supported |
 | :--- | :---: |
-| `4.x` | Yes |
-| `< 4.0` | No (legacy prototype layout) |
+| `5.x` (`v5.1.0` Feature-Complete Stable) | Yes |
+| `< 5.0` | No |
+
+> **Maintenance Model**: Agent-IPI Guard `v5.1.0` is released as a **feature-complete, zero-dependency, self-contained security reference & runtime**. It is intentionally designed with pure Python standard library core modules to avoid dependency bit-rot and support long-term self-hosting and community forks without constant upstream churn.
 
 ## Reporting a Vulnerability
 

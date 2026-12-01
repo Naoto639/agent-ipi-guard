@@ -80,15 +80,27 @@ flowchart LR
 
 ## 快速开始
 
-### 1. 安装（推荐使用 `uv` 独立虚拟环境）
+### 1. 安装（支持零 PyPI 依赖一行直装，或本地 `uv` 独立虚拟环境）
 
 ```powershell
-# 创建隔离虚拟环境并安装完整特性（服务端 + 多模态 + 神经推理 + 开发门禁）
+# 直接从 GitHub 一行安装零第三方核心依赖版（SDK / stdio 代理 / scan / wrap / hook）
+pip install "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git"
+
+# 或使用 uvx 免安装体验：
+uvx --from "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git" ipi-guard doctor
+
+# 本地克隆后创建隔离虚拟环境并安装完整特性（服务端 + 多模态 + 神经推理 + 开发门禁）：
 uv venv .venv --python 3.12
 uv pip install --python .\.venv\Scripts\python.exe -e ".[all,dev]"
+```
 
-# 若仅需零第三方依赖的核心防御 SDK 与 stdio 代理：
-uv pip install --python .\.venv\Scripts\python.exe -e .
+### 1.5 一键 30 秒全特性离线体验
+
+```powershell
+python examples/demo_v5_all_in_one.py
+python benchmarks/external/run_external_eval.py --suite all
+ipi-guard scan --format sarif --out mcp-security.sarif
+ipi-guard hook print-config
 ```
 
 ### 2. 3 行代码保护同步 / 异步智能体工具

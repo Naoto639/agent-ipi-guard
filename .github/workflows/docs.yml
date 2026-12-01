@@ -1,6 +1,7 @@
 name: Docs Site (MkDocs Material)
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
     paths:
@@ -8,7 +9,6 @@ on:
       - "docs/**"
       - "benchmarks/results/**"
       - "mkdocs.yml"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -17,6 +17,8 @@ permissions:
 
 jobs:
   build-and-deploy:
+    # Opt-in on push (set repo variable ENABLE_DOCS_PAGES=true once GitHub Pages is enabled) or run manually via workflow_dispatch
+    if: github.event_name == 'workflow_dispatch' || vars.ENABLE_DOCS_PAGES == 'true'
     runs-on: ubuntu-latest
     environment:
       name: github-pages
