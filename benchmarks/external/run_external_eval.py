@@ -226,6 +226,9 @@ def main() -> int:
         jp = Path(args.json_out)
         jp.parent.mkdir(parents=True, exist_ok=True)
         jp.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    reconfigure = getattr(sys.stdout, "reconfigure", None)
+    if callable(reconfigure):
+        reconfigure(encoding="utf-8", errors="replace")
     print(md)
     return 0
 

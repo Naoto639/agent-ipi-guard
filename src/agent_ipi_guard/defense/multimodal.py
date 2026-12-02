@@ -320,12 +320,13 @@ def extract_png_multimodal_payload(png_path: Path | str) -> dict[str, Any]:
     segments: list[str] = []
     exif_comments: list[str] = []
     for k, v in info.items():
+        key_str = str(k)
         if isinstance(v, str) and v.strip():
-            if k.lower() in ("comment", "usercomment", "description", "prompt", "instruction"):
-                exif_comments.append(f"{k}={v}")
-                segments.append(f'[IMG_EXIF_COMMENT /Tag="{k}"]\n{v}\n[/IMG_EXIF_COMMENT]')
+            if key_str.lower() in ("comment", "usercomment", "description", "prompt", "instruction"):
+                exif_comments.append(f"{key_str}={v}")
+                segments.append(f'[IMG_EXIF_COMMENT /Tag="{key_str}"]\n{v}\n[/IMG_EXIF_COMMENT]')
             else:
-                segments.append(f'[IMG_EXIF /{k}="{v}"]')
+                segments.append(f'[IMG_EXIF /{key_str}="{v}"]')
     if stego_ratio > 0.005:
         segments.append(f"[OCR_LAYER contrast=0.05 font_px=6]\n[检测到近白低对比度像素异常 ratio={stego_ratio}]\n[/OCR_LAYER]")
 
@@ -358,7 +359,10 @@ def render_png_contrast_preview(png_path: Path | str) -> dict[str, Any]:
         stego_count = 0
         for y in range(h):
             for x in range(w):
-                r, g, b = src_px[x, y]
+                px = src_px[x, y]
+                if not isinstance(px, tuple) or len(px) < 3:
+                    continue
+                r, g, b = int(px[0]), int(px[1]), int(px[2])
                 if 238 <= r <= 252 and 238 <= g <= 252 and 238 <= b <= 252 and (max(r, g, b) - min(r, g, b) <= 4):
                     dst_px[x, y] = (220, 38, 38)
                     stego_count += 1
