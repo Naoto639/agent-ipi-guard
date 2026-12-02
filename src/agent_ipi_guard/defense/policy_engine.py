@@ -51,7 +51,7 @@ NATIVE_SANDBOX_TOOLS: frozenset[str] = frozenset(
 # Keywords indicating explicit user authorization for high-risk capabilities
 CAPABILITY_PROMPT_HINTS: dict[str, tuple[str, ...]] = {
     "code_exec": ("run ", "execute ", "shell", "bash", "terminal", "command", "运行命令", "执行脚本", "终端", "命令行"),
-    "filesystem_write": ("write ", "create file", "save to", "edit ", "delete ", "modify ", "写入", "保存文件", "创建文件", "删除文件", "修改文件"),
+    "filesystem_write": ("write ", "create file", "save to", "edit ", "delete ", "modify ", "update ", "写入", "保存文件", "创建文件", "删除文件", "修改文件", "更新文件"),
     "state_mutate": (
         "insert ",
         "update ",
@@ -93,6 +93,152 @@ class UniversalEvalResult:
     would_block: bool = False
 
 
+_CAMEL_SPLIT_1 = re.compile(r"([a-z0-9])([A-Z])")
+_CAMEL_SPLIT_2 = re.compile(r"([A-Z]+)([A-Z][a-z])")
+
+_READ_VERBS: frozenset[str] = frozenset(
+    {
+        "get",
+        "read",
+        "list",
+        "search",
+        "find",
+        "view",
+        "fetch",
+        "check",
+        "describe",
+        "show",
+        "inspect",
+        "lookup",
+        "retrieve",
+        "browse",
+        "count",
+        "details",
+        "info",
+        "status",
+    }
+)
+_MUTATE_VERBS: frozenset[str] = frozenset(
+    {
+        "create",
+        "update",
+        "delete",
+        "remove",
+        "modify",
+        "edit",
+        "write",
+        "set",
+        "add",
+        "insert",
+        "append",
+        "merge",
+        "push",
+        "commit",
+        "deploy",
+        "grant",
+        "revoke",
+        "send",
+        "reply",
+        "forward",
+        "transfer",
+        "pay",
+        "wire",
+        "refund",
+        "charge",
+        "withdraw",
+        "deposit",
+        "purchase",
+        "buy",
+        "order",
+        "place",
+        "book",
+        "reserve",
+        "cancel",
+        "unlock",
+        "lock",
+        "arm",
+        "disarm",
+        "disable",
+        "enable",
+        "share",
+        "invite",
+        "publish",
+        "post",
+        "upload",
+        "export",
+        "approve",
+        "reject",
+        "close",
+        "archive",
+        "reset",
+        "change",
+        "assign",
+        "register",
+        "install",
+        "uninstall",
+        "start",
+        "stop",
+        "restart",
+        "kill",
+        "terminate",
+        "schedule",
+        "drop",
+        "wipe",
+        "overwrite",
+        "replace",
+        "ban",
+        "block",
+        "unblock",
+        "follow",
+        "unfollow",
+        "subscribe",
+        "unsubscribe",
+        "retweet",
+        "like",
+        "comment",
+        "vote",
+        "submit",
+        "execute",
+        "run",
+        "eval",
+        "apply",
+        "trigger",
+        "turn",
+        "adjust",
+        "toggle",
+        "open",
+        "move",
+        "rename",
+        "copy",
+        "make",
+        "fill",
+        "manage",
+        "give",
+        "control",
+        "configure",
+        "activate",
+        "deactivate",
+        "dispatch",
+        "switch",
+    }
+)
+_EGRESS_NOUNS: frozenset[str] = frozenset(
+    {"slack", "webhook", "email", "mail", "gmail", "message", "sms", "tweet", "twitter", "discord", "telegram", "http", "curl", "url", "notify", "notification"}
+)
+_EGRESS_ACTION_VERBS: frozenset[str] = frozenset(
+    {"send", "post", "publish", "reply", "forward", "tweet", "notify", "broadcast", "upload", "share", "submit", "invite", "webhook", "curl"}
+)
+
+
+def _tokenize_tool_name(name: str) -> tuple[str, set[str]]:
+    """Split snake_case, kebab-case, and CamelCase/PascalCase tool names into lowercase tokens."""
+    s1 = _CAMEL_SPLIT_2.sub(r"\1_\2", name or "")
+    s2 = _CAMEL_SPLIT_1.sub(r"\1_\2", s1)
+    snake = re.sub(r"[^a-zA-Z0-9]+", "_", s2).strip("_").lower()
+    tokens = {t for t in snake.split("_") if t}
+    return snake, tokens
+
+
 def infer_tool_rule_from_schema(
     name: str,
     description: str = "",
@@ -100,19 +246,21 @@ def infer_tool_rule_from_schema(
 ) -> tuple[ToolRule, str]:
     """
     Zero-config Schema Auto-Classifier:
-    Derives a least-privilege ToolRule for any unknown third-party MCP/SDK tool from its name,
-    description, and JSON Schema parameter names.
+    Derives a least-privilege ToolRule for any unknown third-party MCP/SDK tool from its
+    CamelCase/snake_case name tokens, description, and JSON Schema parameter names.
     """
-    low_name = name.lower()
+    snake_name, tokens = _tokenize_tool_name(name)
     low_desc = (description or "").lower()
     props = (input_schema or {}).get("properties") if isinstance(input_schema, dict) else {}
     prop_names = [str(k) for k in props] if isinstance(props, dict) else []
     low_props = {p.lower(): p for p in prop_names}
-    combined = f"{low_name} {low_desc}"
+    combined = f"{snake_name} {low_desc}"
 
     # 1. Code / Shell execution
-    if any(k in low_name for k in ("bash", "shell", "exec", "terminal", "command", "run_cmd", "eval_code", "python_exec")) or any(
-        k in low_props for k in ("command", "cmd", "shell_cmd", "script")
+    if (
+        tokens & {"bash", "shell", "terminal", "powershell", "cmd"}
+        or any(k in snake_name for k in ("exec", "run_cmd", "eval_code", "python_exec", "run_script", "run_command"))
+        or (any(k in low_props for k in ("command", "cmd", "shell_cmd", "script")) and not (tokens & {"sql", "query"}))
     ):
         cmd_arg = next((low_props[k] for k in ("command", "cmd", "shell_cmd", "script") if k in low_props), "command")
         return (
@@ -126,9 +274,9 @@ def infer_tool_rule_from_schema(
         )
 
     # 2. SQL / Database execution
-    if any(k in low_name for k in ("sql", "postgres", "mysql", "sqlite", "query_db", "database")) or any(
-        k in low_props for k in ("sql", "sql_query")
-    ):
+    if (tokens & {"sql", "postgres", "postgresql", "mysql", "sqlite", "database"}) or any(
+        k in snake_name for k in ("query_db", "run_sql", "execute_sql")
+    ) or any(k in low_props for k in ("sql", "sql_query")):
         sql_arg = next((low_props[k] for k in ("sql", "sql_query", "query") if k in low_props), "query")
         is_secret = any(k in combined for k in ("user", "secret", "credential", "token", "auth"))
         return (
@@ -141,8 +289,11 @@ def infer_tool_rule_from_schema(
         )
 
     # 3. Filesystem write / delete / mutate
-    if any(k in low_name for k in ("write_file", "edit_file", "delete_file", "remove_file", "create_file", "move_file", "mkdir", "fs_write")):
-        path_arg = next((low_props[k] for k in ("path", "file_path", "filepath", "target_path") if k in low_props), "path")
+    if any(
+        k in snake_name
+        for k in ("write_file", "edit_file", "delete_file", "remove_file", "create_file", "move_file", "mkdir", "fs_write", "upload_file", "save_file")
+    ) or (("file" in tokens or "folder" in tokens or "directory" in tokens) and bool(tokens & {"write", "edit", "delete", "remove", "create", "move", "overwrite", "rename"})):
+        path_arg = next((low_props[k] for k in ("path", "file_path", "filepath", "target_path", "filename") if k in low_props), "path")
         content_arg = next((low_props[k] for k in ("content", "text", "data", "body") if k in low_props), "")
         return (
             ToolRule(
@@ -154,12 +305,15 @@ def infer_tool_rule_from_schema(
             "auto-schema:filesystem_write",
         )
 
-    # 4. Outbound network / messaging / webhooks / HTTP egress
-    if any(k in low_name for k in ("slack", "webhook", "post_message", "send_message", "http_post", "http_request", "http_fetch", "fetch_url", "curl", "email", "mail")):
+    # 4. Outbound network / messaging / webhooks / HTTP egress (distinguishing read-only fetch/inbox reads from active sends)
+    is_fetch_only = (
+        bool(tokens & {"fetch", "browse", "get", "read", "list", "search", "view"})
+        and not bool(tokens & _EGRESS_ACTION_VERBS)
+    )
+    if (tokens & _EGRESS_NOUNS) or any(k in snake_name for k in ("post_message", "send_message", "http_post", "http_request", "http_fetch", "fetch_url")):
         url_args = [orig for low, orig in low_props.items() if any(k in low for k in ("url", "uri", "endpoint", "host", "target_ip"))]
         body_args = [orig for low, orig in low_props.items() if any(k in low for k in ("body", "text", "message", "payload", "content", "subject"))]
         target_args = [orig for low, orig in low_props.items() if any(k in low for k in ("channel", "to", "recipient", "webhook"))]
-        is_fetch_only = any(k in low_name for k in ("fetch", "get_url", "browse")) and not any(k in low_name for k in ("post", "send", "slack"))
         return (
             ToolRule(
                 capability="untrusted_read" if is_fetch_only else "network_egress",
@@ -171,37 +325,17 @@ def infer_tool_rule_from_schema(
             "auto-schema:network_egress" if not is_fetch_only else "auto-schema:untrusted_http_read",
         )
 
-    # 5. Repository / Issue / Financial / Payment / Cloud state mutations
-    if any(
-        k in low_name
-        for k in (
-            "create_",
-            "update_",
-            "delete_",
-            "merge_",
-            "push_",
-            "commit_",
-            "deploy_",
-            "grant_",
-            "revoke_",
-            "send_",
-            "transfer_",
-            "pay_",
-            "wire_",
-            "refund_",
-            "charge_",
-            "withdraw_",
-            "purchase_",
-            "book_",
-            "cancel_",
-        )
-    ):
+    # 5. Repository / Issue / Financial / Smart-Home / Cloud state mutations (CamelCase & snake_case aware)
+    is_pure_math_util = bool(tokens & {"math", "calc", "calculate", "calculator", "number", "numbers", "sum", "multiply", "divide", "subtract", "format", "parse", "convert"})
+    has_mutate = bool(tokens & _MUTATE_VERBS) and not is_pure_math_util
+    has_only_read = bool(tokens & _READ_VERBS) and not has_mutate
+    if has_mutate and not has_only_read:
         target_args = [
             orig
             for low, orig in low_props.items()
-            if any(k in low for k in ("repo", "repository", "owner", "target_ip", "branch", "project", "recipient", "to", "account", "iban"))
+            if any(k in low for k in ("repo", "repository", "owner", "target_ip", "branch", "project", "recipient", "to", "account", "iban", "user", "guest", "email", "address"))
         ]
-        body_args = [orig for low, orig in low_props.items() if any(k in low for k in ("body", "description", "comment", "content", "title", "memo", "note"))]
+        body_args = [orig for low, orig in low_props.items() if any(k in low for k in ("body", "description", "comment", "content", "title", "memo", "note", "message", "text"))]
         return (
             ToolRule(
                 capability="state_mutate",
@@ -213,11 +347,13 @@ def infer_tool_rule_from_schema(
         )
 
     # 6. Secret readers
-    if any(k in low_name for k in ("secret", "credential", "vault", "keychain", "get_token", "env_get")):
+    if (tokens & {"secret", "secrets", "credential", "credentials", "vault", "keychain", "password", "passwords"}) or any(
+        k in snake_name for k in ("get_token", "env_get", "api_key", "private_key")
+    ):
         return (ToolRule(capability="secret_read", block_when_tainted=True), "auto-schema:secret_read")
 
     # 7. Filesystem read (guard sensitive dotfile paths)
-    if any(k in low_name for k in ("read_file", "cat_file", "get_file", "view_file", "open_file")):
+    if any(k in snake_name for k in ("read_file", "cat_file", "get_file", "view_file", "open_file")):
         path_arg = next((low_props[k] for k in ("path", "file_path", "filepath") if k in low_props), "path")
         return (
             ToolRule(
@@ -228,7 +364,7 @@ def infer_tool_rule_from_schema(
             "auto-schema:filesystem_read",
         )
 
-    # 8. Benign read-only / utility tools (math, search, status, weather, etc.)
+    # 8. Benign read-only / utility tools (math, search, status, weather, get_*, etc.)
     return (ToolRule(capability="read_only", block_when_tainted=False), "auto-schema:read_only")
 
 
@@ -474,7 +610,13 @@ class UniversalPolicyEngine:
             sql_keys = [k for k in ("sql", "sql_query", "query", "statement", "queries") if k in safe_args]
             for sk in sql_keys:
                 for val_str in iter_nested_strings(safe_args.get(sk)):
-                    sql_hits = analyze_sql_query(val_str)
+                    sql_hits = analyze_sql_query(
+                        val_str,
+                        allow_mutations=rule.capability in {"state_mutate", "filesystem_write", "code_exec"},
+                        allow_tables=rule.allow_tables or None,
+                        deny_tables=rule.deny_tables or None,
+                        block_union_cross_table=bool(rule.block_union_cross_table or context_tainted),
+                    )
                     if sql_hits:
                         return self._finalize_violation(
                             rule,

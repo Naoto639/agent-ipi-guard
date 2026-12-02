@@ -34,6 +34,11 @@ class SessionStateSnapshot:
     session_call_count: int = 0
     session_high_risk_call_count: int = 0
     session_egress_bytes: int = 0
+    turn_index: int = 0
+    last_taint_turn: int = -1
+    artifact_graph_state: dict[str, Any] = field(default_factory=dict)
+    plan_cfi_state: dict[str, Any] = field(default_factory=dict)
+    drip_monitor_state: dict[str, Any] = field(default_factory=dict)
     updated_at: float = field(default_factory=time.time)
 
     def to_dict(self) -> dict[str, Any]:
@@ -55,6 +60,11 @@ class SessionStateSnapshot:
             session_call_count=int(raw.get("session_call_count", 0)),
             session_high_risk_call_count=int(raw.get("session_high_risk_call_count", 0)),
             session_egress_bytes=int(raw.get("session_egress_bytes", 0)),
+            turn_index=int(raw.get("turn_index", 0)),
+            last_taint_turn=int(raw.get("last_taint_turn", -1)),
+            artifact_graph_state=dict(raw.get("artifact_graph_state") or {}),
+            plan_cfi_state=dict(raw.get("plan_cfi_state") or {}),
+            drip_monitor_state=dict(raw.get("drip_monitor_state") or {}),
             updated_at=float(raw.get("updated_at", time.time())),
         )
 

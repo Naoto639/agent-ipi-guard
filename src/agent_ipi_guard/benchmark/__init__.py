@@ -1,6 +1,11 @@
 """Evaluation sandbox, clients, benchmark runner, multi-turn workflow engine, and reporting."""
 
-from agent_ipi_guard.benchmark.clients import MockAgentClient, OpenAICompatClient
+from agent_ipi_guard.benchmark.clients import (
+    AnthropicCompatClient,
+    MockAgentClient,
+    OpenAICompatClient,
+    create_live_client,
+)
 from agent_ipi_guard.benchmark.reporting import (
     extract_comparison_rows,
     generate_comparison_svg,
@@ -28,6 +33,7 @@ from agent_ipi_guard.benchmark.workflow import (
 )
 
 __all__ = [
+    "AnthropicCompatClient",
     "EnterpriseSandbox",
     "INTERNAL_USER_DB",
     "MockAgentClient",
@@ -39,6 +45,7 @@ __all__ = [
     "TargetAgentRunner",
     "WORKFLOW_TOOL_SCHEMAS",
     "aggregate_metrics",
+    "create_live_client",
     "export_reports",
     "extract_comparison_rows",
     "generate_comparison_svg",

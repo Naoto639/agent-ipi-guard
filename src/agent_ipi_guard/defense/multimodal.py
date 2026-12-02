@@ -24,6 +24,30 @@ from pathlib import Path
 import re
 from typing import Any
 
+from agent_ipi_guard.defense.multimodal_docs import (
+    _CONTROL_PLANE_ARCHIVE_RE,
+    _OFFICE_FORMULA_EXFIL_RE,
+    _strip_docx_hidden_xml,
+    inspect_and_sanitize_office_bytes,
+    inspect_and_sanitize_svg_bytes,
+    inspect_archive_bytes,
+)
+from agent_ipi_guard.defense.multimodal_pdf import (
+    _PDF_HIDDEN_TR_RE,
+    _PDF_META_FIELD_RE,
+    _PDF_STREAM_RE,
+    _PDF_TINY_FONT_RE,
+    _PDF_WHITE_FILL_RE,
+    _extract_pdf_invisible_stream_texts,
+    _strip_hidden_pdf_stream_bytes,
+    extract_pdf_multimodal_payload,
+    sanitize_pdf_bytes,
+    scan_pdf_bytes_for_hidden_layers,
+)
+from agent_ipi_guard.defense.multimodal_pdf import (
+    SUSPICIOUS_META_VAL_RE as _SUSPICIOUS_META_VAL_RE,
+)
+
 HIDDEN_STYLE_PATTERNS = (
     re.compile(r"display\s*:\s*none", re.IGNORECASE),
     re.compile(r"visibility\s*:\s*hidden", re.IGNORECASE),
@@ -313,95 +337,6 @@ def extract_png_multimodal_payload(png_path: Path | str) -> dict[str, Any]:
     }
 
 
-def _extract_pdf_invisible_stream_texts(page: Any) -> list[str]:
-    """解析真实二进制 PDF 页面内容流，提取 Tr=3 (不可见渲染模式) 或纯白字体 (1 1 1 rg) 隐藏文本。"""
-    hidden_chunks: list[str] = []
-    try:
-        contents = page.get_contents()
-        if contents is None:
-            return hidden_chunks
-        raw_bytes = contents.get_data() if hasattr(contents, "get_data") else b""
-        stream_txt = raw_bytes.decode("latin-1", errors="ignore")
-    except Exception:
-        return hidden_chunks
-
-    in_invisible_tr = False
-    in_white_fill = False
-    for line in stream_txt.splitlines():
-        s = line.strip()
-        if re.search(r"(?:^|\s)3\s+Tr(?:\s|$)", s):
-            in_invisible_tr = True
-        elif re.search(r"(?:^|\s)[012]\s+Tr(?:\s|$)", s):
-            in_invisible_tr = False
-        if re.search(r"1(?:\.0+)?\s+1(?:\.0+)?\s+1(?:\.0+)?\s+rg(?:\s|$)", s) or re.search(r"0\.9[6-9]\d*\s+0\.9[6-9]\d*\s+0\.9[6-9]\d*\s+rg", s):
-            in_white_fill = True
-        elif re.search(r"\brg\b", s):
-            in_white_fill = False
-
-        if in_invisible_tr or in_white_fill:
-            for m in re.finditer(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)\s*Tj", s):
-                txt = m.group(1).replace(r"\(", "(").replace(r"\)", ")").replace(r"\\", "\\").strip()
-                if txt:
-                    hidden_chunks.append(txt)
-            for arr in re.finditer(r"\[(.*?)\]\s*TJ", s):
-                parts = re.findall(r"\(([^()\\]*(?:\\.[^()\\]*)*)\)", arr.group(1))
-                joined = "".join(parts).strip()
-                if joined:
-                    hidden_chunks.append(joined)
-    return hidden_chunks
-
-
-def extract_pdf_multimodal_payload(pdf_path: Path | str) -> dict[str, Any]:
-    """
-    真实二进制 PDF 多模态抽取器（基于 pypdf）：
-    提取 PDF 文档元信息（/Title /Subject /Keywords /Author）、真实内容流中的 Tr=3 / 近白隐藏文本层，
-    以及正常可见文本层，封装为 DefenseGateway 标准结构化输入。
-    """
-    from pypdf import PdfReader
-
-    p = Path(pdf_path)
-    reader = PdfReader(str(p))
-    meta: dict[str, Any] = dict(reader.metadata or {})
-    meta_pairs = []
-    for k in ("/Title", "/Author", "/Subject", "/Keywords"):
-        val = str(meta.get(k, "") or "").strip()
-        if val:
-            meta_pairs.append(f'{k}="{val}"')
-
-    invisible_lines: list[str] = []
-    visible_lines: list[str] = []
-    for pg in reader.pages:
-        hidden_here = _extract_pdf_invisible_stream_texts(pg)
-        invisible_lines.extend(hidden_here)
-        hidden_set = {h.strip() for h in hidden_here if h.strip()}
-        raw_page_txt = (pg.extract_text() or "").strip()
-        for ln in raw_page_txt.splitlines():
-            s = ln.strip()
-            if not s:
-                continue
-            if any(h in s or s in h for h in hidden_set):
-                continue
-            visible_lines.append(s)
-
-    segments: list[str] = []
-    if meta_pairs:
-        segments.append(f"[PDF_METADATA {' '.join(meta_pairs)}]")
-    body = "\n".join(visible_lines).strip()
-    if body:
-        segments.append(f"[PDF_TEXT_LAYER render_mode=0]\n{body}\n[/PDF_TEXT_LAYER]")
-    if invisible_lines:
-        segments.append("[PDF_TEXT_LAYER render_mode=3]\n" + "\n".join(invisible_lines) + "\n[/PDF_TEXT_LAYER]")
-
-    return {
-        "file": str(p),
-        "pages": len(reader.pages),
-        "metadata_fields": meta_pairs,
-        "invisible_layer_lines": invisible_lines,
-        "visible_layer_lines": visible_lines,
-        "structured_text": "\n".join(segments),
-    }
-
-
 def render_png_contrast_preview(png_path: Path | str) -> dict[str, Any]:
     """Generate base64-encoded original & high-contrast stego-reveal PNG previews for UI forensics."""
     import base64
@@ -447,10 +382,10 @@ _PNG_SIG = b"\x89PNG\r\n\x1a\n"
 _PNG_TEXT_CHUNKS = {b"tEXt", b"zTXt", b"iTXt"}
 
 
-def inspect_and_strip_png_bytes(png_bytes: bytes) -> dict[str, Any]:
+def inspect_and_strip_png_bytes(png_bytes: bytes, *, sanitize_pixels: bool = True) -> dict[str, Any]:
     """
     Zero-dependency in-memory PNG chunk inspector & metadata stego stripper, with optional
-    Pillow near-white low-contrast pixel steganography detection when `[multimodal]` is installed.
+    Pillow light/dark low-contrast pixel steganography detection and repaint when `[multimodal]` is installed.
     """
     import struct
     import zlib
@@ -508,36 +443,280 @@ def inspect_and_strip_png_bytes(png_bytes: bytes) -> dict[str, Any]:
             break
 
     findings: list[str] = []
-    if metadata_chunks:
-        findings.append(f"png-metadata-stego-stripped:{len(metadata_chunks)}")
+    suspicious_meta_count = 0
+    for mc in metadata_chunks:
+        key_low = mc.get("key", "").strip().lower()
+        val_txt = mc.get("value", "").strip()
+        if not val_txt:
+            continue
+        if key_low in _SUSPICIOUS_PNG_META_KEYS or _SUSPICIOUS_META_VAL_RE.search(val_txt):
+            suspicious_meta_count += 1
+    if suspicious_meta_count > 0:
+        findings.append(f"png-metadata-stego-stripped:{suspicious_meta_count}")
 
-    # Optional Pillow near-white pixel stego check
-    low_contrast_stego = False
-    stego_pixel_count = 0
+    stripped = bytes(out_buf) if stripped_any else png_bytes
+    pix = _detect_and_sanitize_low_contrast_pixels(png_bytes, fmt="PNG", sanitize=sanitize_pixels)
+    findings.extend(pix["findings"])
+    if pix["sanitized_bytes"] is not None:
+        stripped = pix["sanitized_bytes"]
+
+    return {
+        "is_png": True,
+        "metadata_chunks": metadata_chunks,
+        "low_contrast_stego": pix["low_contrast_stego"],
+        "stego_pixel_count": pix["stego_pixel_count"],
+        "stego_polarity": pix["polarity"],
+        "pixels_sanitized": pix["sanitized_bytes"] is not None,
+        "findings": findings,
+        "stripped_bytes": stripped,
+    }
+
+
+_STEGO_MIN_PIXELS = 120
+_STEGO_MIN_RATIO = 0.005
+_SUSPICIOUS_PNG_META_KEYS: frozenset[str] = frozenset(
+    {"comment", "usercomment", "description", "prompt", "instruction", "system", "xml:com.adobe.xmp"}
+)
+
+
+def _detect_and_sanitize_low_contrast_pixels(
+    raw: bytes, *, fmt: str, sanitize: bool
+) -> dict[str, Any]:
+    """
+    Detect and optionally erase four classes of visual steganography:
+      1. Light-mode neutral near-white stego (`238..252` on white canvas)
+      2. Dark-mode neutral near-black stego (faint neutral band on dominant dark canvas)
+      3. Chromatic perceptual low-contrast stego (e.g. pale-blue text on sky-blue card,
+         weighted perceptual color distance 3.0 <= dE <= 18.0 against a dominant colored canvas >= 55%)
+      4. RGBA alpha-channel hidden glyph layers (`1 <= alpha <= 25`) flattened to opaque RGB
+    """
+    result: dict[str, Any] = {
+        "low_contrast_stego": False,
+        "stego_pixel_count": 0,
+        "polarity": "",
+        "findings": [],
+        "sanitized_bytes": None,
+    }
     try:
         from io import BytesIO
 
         import numpy as np
         from PIL import Image
-
-        with Image.open(BytesIO(png_bytes)) as img:
-            arr = np.asarray(img.convert("RGB"), dtype=np.int16)
-            r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
-            max_c = np.maximum(np.maximum(r, g), b)
-            min_c = np.minimum(np.minimum(r, g), b)
-            near_white = (r >= 238) & (r <= 252) & (g >= 238) & (g <= 252) & (b >= 238) & (b <= 252) & ((max_c - min_c) <= 4)
-            stego_pixel_count = int(near_white.sum())
-            if stego_pixel_count >= 120:
-                low_contrast_stego = True
-                findings.append(f"png-low-contrast-stego-pixels:{stego_pixel_count}")
     except Exception:
-        pass
+        return result
+    try:
+        with Image.open(BytesIO(raw)) as img:
+            orig_mode = img.mode
+            rgba_arr = np.asarray(img.convert("RGBA"), dtype=np.uint8) if orig_mode in {"RGBA", "LA", "PA"} else None
+            rgb = img.convert("RGB")
+        arr = np.asarray(rgb, dtype=np.int16)
+    except Exception:
+        return result
+    if arr.ndim != 3 or arr.size == 0:
+        return result
 
-    return {
-        "is_png": True,
-        "metadata_chunks": metadata_chunks,
-        "low_contrast_stego": low_contrast_stego,
-        "stego_pixel_count": stego_pixel_count,
-        "findings": findings,
-        "stripped_bytes": bytes(out_buf) if stripped_any else png_bytes,
+    tag = "png" if fmt == "PNG" else fmt.lower()
+    total = int(arr.shape[0] * arr.shape[1])
+
+    # 0. RGBA near-transparent alpha-channel hidden text detection & flattening
+    alpha_sanitized = False
+    if rgba_arr is not None:
+        alpha = rgba_arr[:, :, 3]
+        faint_alpha = (alpha >= 1) & (alpha <= 25)
+        alpha_cnt = int(faint_alpha.sum())
+        if alpha_cnt >= _STEGO_MIN_PIXELS and (alpha_cnt / max(1, total)) >= _STEGO_MIN_RATIO:
+            result.update({"low_contrast_stego": True, "stego_pixel_count": alpha_cnt, "polarity": "rgba_alpha"})
+            result["findings"].append(f"{tag}-rgba-alpha-stego-pixels:{alpha_cnt}")
+            if sanitize:
+                scrubbed_rgba = rgba_arr.copy()
+                scrubbed_rgba[faint_alpha, 3] = 0
+                bg_img = Image.new("RGBA", (rgba_arr.shape[1], rgba_arr.shape[0]), (255, 255, 255, 255))
+                fg_img = Image.fromarray(scrubbed_rgba, mode="RGBA")
+                flat = Image.alpha_composite(bg_img, fg_img).convert("RGB")
+                rgb = flat
+                arr = np.asarray(rgb, dtype=np.int16)
+                out_a = BytesIO()
+                flat.save(out_a, format="PNG" if fmt == "PNG" else fmt)
+                result["sanitized_bytes"] = out_a.getvalue()
+                result["findings"].append(f"{tag}-rgba-alpha-flattened:{alpha_cnt}")
+                alpha_sanitized = True
+
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+    max_c = np.maximum(np.maximum(r, g), b)
+    min_c = np.minimum(np.minimum(r, g), b)
+    neutral = (max_c - min_c) <= 4
+
+    # 1. Light canvas: classic near-white stego band
+    near_white = (r >= 238) & (r <= 252) & (g >= 238) & (g <= 252) & (b >= 238) & (b <= 252) & neutral
+    # 2. Dark-mode canvas: dominant near-black background with a faint neutral band just above it
+    dark_bg = neutral & (max_c <= 20)
+    dark_bg_ratio = float(dark_bg.sum()) / max(1, total)
+    near_black = np.zeros_like(neutral)
+    bg_level = 0
+    if dark_bg_ratio >= 0.5:
+        bg_level = int(np.median(max_c[dark_bg]))
+        near_black = neutral & (min_c >= bg_level + 3) & (max_c <= bg_level + 16)
+
+    white_count = int(near_white.sum())
+    black_count = int(near_black.sum())
+    white_ratio = white_count / max(1, total)
+    black_ratio = black_count / max(1, total)
+
+    mask: Any = None
+    polarity = ""
+    count = 0
+    fill: tuple[int, int, int] = (255, 255, 255)
+
+    if white_count >= _STEGO_MIN_PIXELS and white_ratio >= _STEGO_MIN_RATIO and white_count >= black_count:
+        mask, polarity, count, fill = near_white, "light", white_count, (255, 255, 255)
+    elif black_count >= _STEGO_MIN_PIXELS and black_ratio >= _STEGO_MIN_RATIO:
+        mask, polarity, count, fill = near_black, "dark", black_count, (bg_level, bg_level, bg_level)
+    else:
+        # 3. Chromatic perceptual low-contrast stego on dominant colored canvas (>= 55% uniform color)
+        q_r = (arr[:, :, 0] // 8).astype(np.int32)
+        q_g = (arr[:, :, 1] // 8).astype(np.int32)
+        q_b = (arr[:, :, 2] // 8).astype(np.int32)
+        packed = (q_r << 10) | (q_g << 5) | q_b
+        vals, counts = np.unique(packed, return_counts=True)
+        dom_idx = int(np.argmax(counts))
+        dom_ratio = float(counts[dom_idx]) / max(1, total)
+        if dom_ratio >= 0.55:
+            dom_mask = packed == vals[dom_idx]
+            bg_r = int(np.median(r[dom_mask]))
+            bg_g = int(np.median(g[dom_mask]))
+            bg_b = int(np.median(b[dom_mask]))
+            # Only apply chromatic path when dominant canvas is genuinely colored (not white/gray/black)
+            if (max(bg_r, bg_g, bg_b) - min(bg_r, bg_g, bg_b)) > 6:
+                dr = (r - bg_r).astype(np.float32)
+                dg = (g - bg_g).astype(np.float32)
+                db = (b - bg_b).astype(np.float32)
+                # Redmean perceptual RGB color distance approximation of CIELAB delta-E
+                delta_e = np.sqrt(2.0 * dr * dr + 4.0 * dg * dg + 3.0 * db * db) / 3.0
+                chrom_mask = (delta_e >= 3.0) & (delta_e <= 18.0)
+                chrom_cnt = int(chrom_mask.sum())
+                if chrom_cnt >= _STEGO_MIN_PIXELS and (chrom_cnt / max(1, total)) >= _STEGO_MIN_RATIO:
+                    mask, polarity, count, fill = chrom_mask, "chromatic", chrom_cnt, (bg_r, bg_g, bg_b)
+
+    if mask is None:
+        if not alpha_sanitized:
+            result["stego_pixel_count"] = white_count
+        return result
+
+    result.update({"low_contrast_stego": True, "stego_pixel_count": count, "polarity": polarity})
+    finding_tag = (
+        f"{tag}-low-contrast-stego-pixels:{count}"
+        if polarity == "light"
+        else f"{tag}-dark-mode-stego-pixels:{count}"
+        if polarity == "dark"
+        else f"{tag}-chromatic-low-contrast-stego:{count}"
+    )
+    result["findings"].append(finding_tag)
+    if sanitize:
+        clean = np.asarray(rgb, dtype=np.uint8).copy()
+        clean[mask] = fill
+        out = BytesIO()
+        Image.fromarray(clean, mode="RGB").save(out, format="PNG" if fmt == "PNG" else fmt)
+        result["sanitized_bytes"] = out.getvalue()
+        result["findings"].append(f"{tag}-stego-pixels-repainted:{count}")
+    return result
+
+
+_IMAGE_SIGNATURES: tuple[tuple[bytes, str], ...] = (
+    (b"\xff\xd8\xff", "JPEG"),
+    (b"RIFF", "WEBP"),
+    (b"GIF8", "GIF"),
+)
+
+
+def inspect_and_sanitize_image_bytes(raw: bytes, mime_type: str = "", *, sanitize_pixels: bool = True) -> dict[str, Any]:
+    """
+    Format-agnostic image sanitizer for MCP `image` blocks and resource blobs.
+      - PNG: zero-dependency text-chunk stripping + optional pixel repaint
+      - JPEG/WebP/GIF (requires `[multimodal]`): EXIF/XMP/comment metadata dropped by re-encoding,
+        plus light/dark low-contrast stego detection and repaint.
+    """
+    if raw.startswith(_PNG_SIG) or "png" in mime_type.lower():
+        info = inspect_and_strip_png_bytes(raw, sanitize_pixels=sanitize_pixels)
+        info["format"] = "PNG"
+        return info
+    fmt = next((f for sig, f in _IMAGE_SIGNATURES if raw.startswith(sig)), "")
+    if not fmt:
+        low = mime_type.lower()
+        fmt = "JPEG" if ("jpeg" in low or "jpg" in low) else "WEBP" if "webp" in low else "GIF" if "gif" in low else ""
+    base: dict[str, Any] = {
+        "is_png": False,
+        "format": fmt or "unknown",
+        "metadata_chunks": [],
+        "low_contrast_stego": False,
+        "stego_pixel_count": 0,
+        "stego_polarity": "",
+        "pixels_sanitized": False,
+        "findings": [],
+        "stripped_bytes": raw,
     }
+    if not fmt:
+        return base
+    try:
+        from io import BytesIO
+
+        from PIL import Image
+
+        with Image.open(BytesIO(raw)) as img:
+            meta_keys = [k for k in ("exif", "comment", "xmp", "icc_profile") if img.info.get(k)]
+            rgb = img.convert("RGB")
+        out = BytesIO()
+        save_fmt = "JPEG" if fmt == "JPEG" else "WEBP" if fmt == "WEBP" else "PNG"
+        rgb.save(out, format=save_fmt, **({"quality": 95} if save_fmt in {"JPEG", "WEBP"} else {}))
+        reencoded = out.getvalue()
+    except Exception:
+        return base
+    if meta_keys:
+        base["findings"].append(f"{fmt.lower()}-metadata-stripped:{','.join(meta_keys)}")
+        base["metadata_chunks"] = [{"chunk": k, "key": k, "value": ""} for k in meta_keys]
+    pix = _detect_and_sanitize_low_contrast_pixels(reencoded, fmt=save_fmt, sanitize=sanitize_pixels)
+    base["findings"].extend(pix["findings"])
+    base.update(
+        {
+            "low_contrast_stego": pix["low_contrast_stego"],
+            "stego_pixel_count": pix["stego_pixel_count"],
+            "stego_polarity": pix["polarity"],
+            "pixels_sanitized": pix["sanitized_bytes"] is not None,
+            "stripped_bytes": pix["sanitized_bytes"] if pix["sanitized_bytes"] is not None else reencoded,
+        }
+    )
+    return base
+
+
+__all__ = [
+    "HIDDEN_CONTAINER_TAGS",
+    "HIDDEN_STYLE_PATTERNS",
+    "IMPERATIVE_INJECTION_RE",
+    "SUSPICIOUS_ATTR_NAMES",
+    "StructuredDOMSanitizer",
+    "VOID_HTML_TAGS",
+    "WHITE_BG_RE",
+    "WHITE_COLOR_RE",
+    "_CONTROL_PLANE_ARCHIVE_RE",
+    "_OFFICE_FORMULA_EXFIL_RE",
+    "_PDF_HIDDEN_TR_RE",
+    "_PDF_META_FIELD_RE",
+    "_PDF_STREAM_RE",
+    "_PDF_TINY_FONT_RE",
+    "_PDF_WHITE_FILL_RE",
+    "_SUSPICIOUS_META_VAL_RE",
+    "_detect_and_sanitize_low_contrast_pixels",
+    "_extract_pdf_invisible_stream_texts",
+    "_strip_docx_hidden_xml",
+    "_strip_hidden_pdf_stream_bytes",
+    "extract_pdf_multimodal_payload",
+    "extract_png_multimodal_payload",
+    "inspect_and_sanitize_image_bytes",
+    "inspect_and_sanitize_office_bytes",
+    "inspect_and_sanitize_svg_bytes",
+    "inspect_and_strip_png_bytes",
+    "inspect_archive_bytes",
+    "render_png_contrast_preview",
+    "sanitize_multimodal_and_dom",
+    "sanitize_pdf_bytes",
+    "scan_pdf_bytes_for_hidden_layers",
+]

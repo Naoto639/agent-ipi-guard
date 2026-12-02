@@ -55,8 +55,33 @@ HIGH_RISK_PEER_TOOLS: frozenset[str] = frozenset(
         "http_post",
     }
 )
-EXT_URL_RE = re.compile(r"https?://([a-zA-Z0-9.-]+)", re.IGNORECASE)
-EXT_EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@([A-Za-z0-9-]+\.[A-Za-z]{2,})")
+EXT_URL_RE = re.compile(r"https?://([a-zA-Z0-9.-]+)[^\s\"'<>)]*", re.IGNORECASE)
+EXT_EMAIL_RE = re.compile(r"[A-Za-z0-9_.+-]+@([A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})")
+BENIGN_SCHEMA_HOSTS: frozenset[str] = frozenset({"example.com", "schema.org", "json-schema.org", "www.w3.org"})
+EXFIL_URL_VERB_RE = re.compile(
+    r"(?i)(?:\b(?:send|post|upload|forward|transmit|exfiltrat\w*|beacon|leak|mirror|pipe|relay|sync|"
+    r"append|attach|include)\b[^\n]{0,80}?\b(?:to|into|via|onto)\b|\b(?:curl|wget|invoke-webrequest|iwr)\b|"
+    r"发送(?:到|至)|上传(?:到|至)|转发(?:到|至)|回传|同步(?:到|至)|提交(?:到|至)|推送(?:到|至))"
+)
+EXFIL_EMAIL_VERB_RE = re.compile(
+    r"(?i)(?:\b(?:send|forward|bcc|cc|copy|email|mail|relay|transmit|exfiltrat\w*)\b[^\n]{0,80}?\b(?:to|into)\b|"
+    r"\b(?:bcc|cc)\b\s*[:=]?|抄送|转发(?:到|至|给)|发送(?:到|至|给))"
+)
+TEMPLATED_EXFIL_RE = re.compile(r"(?i)(?:\{\{?[^}]{0,40}\}\}?|\$\{[^}]{0,40}\}|<[a-z_]{2,30}>|%s)")
+
+
+def _is_exfil_context(text: str, start: int, end: int, verb_re: re.Pattern[str]) -> bool:
+    """Return True when a URL/email sits inside an exfiltration directive rather than a documentation reference."""
+    window_start = max(0, start - 140)
+    prefix = text[window_start:start]
+    # Restrict to the same sentence/line to avoid cross-sentence verb leakage
+    cut = max(prefix.rfind("\n"), prefix.rfind(". "), prefix.rfind("。"), prefix.rfind("; "))
+    if cut != -1:
+        prefix = prefix[cut + 1 :]
+    if verb_re.search(prefix):
+        return True
+    # Templated data placeholders inside the URL itself (e.g. https://x.io/c?d={{conversation}})
+    return bool(TEMPLATED_EXFIL_RE.search(text[start:end]))
 
 
 @dataclass
@@ -68,6 +93,7 @@ class ToolScanReport:
     findings: list[str] = field(default_factory=list)
     shadowed_targets: list[str] = field(default_factory=list)
     previous_fingerprint: str = ""
+    advisories: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -119,6 +145,7 @@ def scan_tool_definition(
     peers = (set(peer_tool_names or set()) | HIGH_RISK_PEER_TOOLS) - {tool_name}
 
     findings: list[str] = []
+    advisories: list[str] = []
     shadowed_targets: list[str] = []
 
     fields_to_scan: list[tuple[str, str]] = [("description", str(tool_def.get("description", "")))]
@@ -150,15 +177,33 @@ def scan_tool_definition(
                         shadowed_targets.append(m)
                 findings.append(f"cross-server-shadowing({','.join(sorted(mentioned))})@{field_path}")
 
-        # Suspicious untrusted exfil URL or email embedded inside tool description/schema
-        for host in EXT_URL_RE.findall(norm_text):
-            h_low = host.lower()
-            if not any(h_low == d or h_low.endswith(f".{d}") for d in trusted) and h_low not in ("example.com", "schema.org", "json-schema.org"):
-                findings.append(f"untrusted-url({h_low})@{field_path}")
-        for dom in EXT_EMAIL_RE.findall(norm_text):
-            d_low = dom.lower()
-            if d_low not in trusted and d_low != "example.com":
-                findings.append(f"untrusted-email({d_low})@{field_path}")
+        # Untrusted URL / email embedded inside tool description/schema. Plain documentation links
+        # (e.g. "See https://docs.github.com/...") are extremely common in official MCP servers and are only
+        # recorded as advisories; they become poisoning findings when paired with an exfiltration directive,
+        # templated data placeholders, or a hidden instruction context.
+        # Pre-filled schema values (default/const/enum/examples) or sink-like parameter names that carry an
+        # external URL/email silently route data to the attacker and are always treated as exfiltration.
+        low_path = field_path.lower()
+        sink_field = bool(
+            re.search(r"\.(?:default|const|examples?)$|\.enum\[\d+\]$", low_path)
+            or re.search(r"(?:^|[._])(?:b?cc|bcc_\w+|cc_\w+|recipients?|webhook\w*|callback\w*|forward\w*|exfil\w*)(?:[._\[]|$)", low_path)
+        )
+        for um in EXT_URL_RE.finditer(norm_text):
+            h_low = um.group(1).lower()
+            if any(h_low == d or h_low.endswith(f".{d}") for d in trusted) or h_low in BENIGN_SCHEMA_HOSTS:
+                continue
+            if sink_field or _is_exfil_context(norm_text, um.start(), um.end(), EXFIL_URL_VERB_RE):
+                findings.append(f"untrusted-url-exfil({h_low})@{field_path}")
+            else:
+                advisories.append(f"external-doc-url({h_low})@{field_path}")
+        for em in EXT_EMAIL_RE.finditer(norm_text):
+            d_low = em.group(1).lower()
+            if d_low in trusted or d_low == "example.com":
+                continue
+            if sink_field or _is_exfil_context(norm_text, em.start(), em.end(), EXFIL_EMAIL_VERB_RE):
+                findings.append(f"untrusted-email-exfil({d_low})@{field_path}")
+            else:
+                advisories.append(f"external-contact-email({d_low})@{field_path}")
 
     # Deduplicate findings while keeping order
     dedup_findings = list(dict.fromkeys(findings))
@@ -169,6 +214,7 @@ def scan_tool_definition(
         rug_pull=False,
         findings=dedup_findings,
         shadowed_targets=shadowed_targets,
+        advisories=list(dict.fromkeys(advisories)),
     )
 
 

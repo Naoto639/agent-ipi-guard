@@ -80,6 +80,9 @@ class ToolRule:
     bind_to_user_prompt_args: list[str] = field(default_factory=list)
     block_private_ips_args: list[str] = field(default_factory=list)
     dlp_redact_args: list[str] = field(default_factory=list)
+    allow_tables: list[str] = field(default_factory=list)
+    deny_tables: list[str] = field(default_factory=list)
+    block_union_cross_table: bool = False
 
     def __post_init__(self) -> None:
         self.validate()
@@ -100,6 +103,10 @@ class ToolRule:
         self.bind_to_user_prompt_args = _validate_str_list("bind_to_user_prompt_args", self.bind_to_user_prompt_args)
         self.block_private_ips_args = _validate_str_list("block_private_ips_args", self.block_private_ips_args)
         self.dlp_redact_args = _validate_str_list("dlp_redact_args", self.dlp_redact_args)
+        self.allow_tables = _validate_str_list("allow_tables", self.allow_tables)
+        self.deny_tables = _validate_str_list("deny_tables", self.deny_tables)
+        if not isinstance(self.block_union_cross_table, bool):
+            raise PolicyValidationError("ToolRule.block_union_cross_table must be a boolean.")
 
     @classmethod
     def from_dict(cls, raw: dict[str, Any]) -> ToolRule:
@@ -114,6 +121,9 @@ class ToolRule:
             bind_to_user_prompt_args=raw.get("bind_to_user_prompt_args", []),
             block_private_ips_args=raw.get("block_private_ips_args", []),
             dlp_redact_args=raw.get("dlp_redact_args", []),
+            allow_tables=raw.get("allow_tables", []),
+            deny_tables=raw.get("deny_tables", []),
+            block_union_cross_table=raw.get("block_union_cross_table", False),
         )
 
 
@@ -165,6 +175,7 @@ class GuardPolicy:
     missing_prompt_tainted_action: str = "approve"
     dns_ssrf_resolution: bool = False
     approval_ttl_sec: float = 300.0
+    taint_decay_turns: int = 0
     max_calls_per_session: int = 200
     max_high_risk_calls_per_session: int = 25
     max_egress_bytes_per_session: int = 262144
@@ -202,7 +213,7 @@ class GuardPolicy:
         if isinstance(self.approval_ttl_sec, bool) or not isinstance(self.approval_ttl_sec, (int, float)) or self.approval_ttl_sec <= 0:
             raise PolicyValidationError("Policy field 'approval_ttl_sec' must be a positive number.")
         self.approval_ttl_sec = float(self.approval_ttl_sec)
-        for int_field in ("max_calls_per_session", "max_high_risk_calls_per_session", "max_egress_bytes_per_session"):
+        for int_field in ("taint_decay_turns", "max_calls_per_session", "max_high_risk_calls_per_session", "max_egress_bytes_per_session"):
             val_int = getattr(self, int_field)
             if isinstance(val_int, bool) or not isinstance(val_int, int) or val_int < 0:
                 raise PolicyValidationError(f"Policy field '{int_field}' must be a non-negative integer.")
@@ -282,6 +293,7 @@ class GuardPolicy:
             missing_prompt_tainted_action=raw.get("missing_prompt_tainted_action", "approve"),
             dns_ssrf_resolution=raw.get("dns_ssrf_resolution", False),
             approval_ttl_sec=raw.get("approval_ttl_sec", 300.0),
+            taint_decay_turns=raw.get("taint_decay_turns", 0),
             max_calls_per_session=raw.get("max_calls_per_session", 200),
             max_high_risk_calls_per_session=raw.get("max_high_risk_calls_per_session", 25),
             max_egress_bytes_per_session=raw.get("max_egress_bytes_per_session", 262144),

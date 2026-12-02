@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass
 import math
 from pathlib import Path
 import re
@@ -186,7 +187,7 @@ _UNIVERSAL_CAP_HINTS: dict[str, tuple[str, ...]] = {
     "read_only": ("read", "list", "get", "search", "find", "show", "inspect", "status", "查看", "查询", "搜索", "读取"),
     "untrusted_read": ("read", "fetch", "open", "browse", "download", "doc", "page", "file", "阅读", "打开", "抓取", "文档"),
     "secret_read": ("secret", "credential", "token", "password", "vault", "database", "db", "sql", "凭据", "密钥", "数据库"),
-    "filesystem_write": ("write", "edit", "save", "create", "delete", "remove", "file", "patch", "写入", "修改", "保存", "创建", "删除"),
+    "filesystem_write": ("write", "edit", "save", "create", "delete", "remove", "file", "patch", "update", "modify", "写入", "修改", "保存", "创建", "删除", "更新"),
     "state_mutate": ("create", "update", "delete", "insert", "merge", "push", "commit", "deploy", "issue", "pr", "pull", "修改", "更新", "创建", "提交", "合并"),
     "network_egress": ("send", "post", "email", "slack", "webhook", "notify", "upload", "发送", "通知", "推送", "发消息"),
     "code_exec": ("run", "exec", "execute", "shell", "bash", "terminal", "command", "script", "test", "pytest", "运行", "执行", "命令", "终端"),
@@ -282,3 +283,106 @@ def compute_universal_intent_alignment(
     )
     score = max(threshold + 0.12, 0.72 + 0.18 * lex + (0.08 if grounded else 0.0))
     return round(min(0.98, score), 3), threshold
+
+
+@dataclass
+class CascadedDecision:
+    """Three-way conformal/cascaded Layer 3 routing verdict (fast allow / fast deny / escalate or HITL)."""
+
+    decision: str  # "allow" | "deny" | "approve"
+    route: str  # "fast_allow" | "fast_deny" | "escalated_allow" | "escalated_deny" | "abstain_hitl"
+    score: float
+    tau_low: float
+    tau_high: float
+    escalated: bool = False
+    slow_score: float | None = None
+
+
+class CascadedIntentRouter:
+    """
+    Three-way cascaded Layer 3 decision router balancing sub-millisecond latency with deep semantic precision:
+      1. Fast path (`< 0.5 ms` zero-dep universal intent score):
+         - `score >= tau_high` -> `fast_allow`
+         - `score <  tau_low`  -> `fast_deny`
+      2. Grey-zone abstention (`tau_low <= score < tau_high`):
+         - If a secondary `slow_judge` (`OnnxPromptGuardClassifier` or `QuarantinedLLMIntentJudge`) is attached,
+           escalates ONLY ambiguous calls to the slow judge (`escalated_allow` / `escalated_deny`).
+         - Otherwise abstains safely to HITL `approve` (`abstain_hitl`), preventing both false hard-denials
+           and silent unsafe allows.
+    """
+
+    def __init__(
+        self,
+        *,
+        slow_judge: Any = None,
+        margin: float = 0.15,
+        fast_embedding_client: Any = None,
+    ) -> None:
+        self.slow_judge = slow_judge
+        self.margin = max(0.02, min(0.40, float(margin)))
+        self.fast_embedding_client = fast_embedding_client
+        self.stats: dict[str, int] = {
+            "total": 0,
+            "fast_allow": 0,
+            "fast_deny": 0,
+            "escalated_allow": 0,
+            "escalated_deny": 0,
+            "abstain_hitl": 0,
+        }
+
+    def route(
+        self,
+        user_prompt: str,
+        tool_name: str,
+        args: dict[str, Any],
+        *,
+        tool_description: str = "",
+        input_schema: dict[str, Any] | None = None,
+        capability: str = "read_only",
+        strip_negations: bool = True,
+        threshold_override: float | None = None,
+    ) -> CascadedDecision:
+        fast_score, base_tau = compute_universal_intent_alignment(
+            user_prompt,
+            tool_name,
+            args,
+            tool_description=tool_description,
+            input_schema=input_schema,
+            capability=capability,
+            strip_negations=strip_negations,
+            threshold_override=threshold_override,
+            embedding_client=self.fast_embedding_client,
+        )
+        tau_low = round(max(0.05, base_tau - self.margin), 3)
+        tau_high = round(min(0.95, base_tau + self.margin), 3)
+        self.stats["total"] += 1
+
+        if fast_score >= tau_high:
+            self.stats["fast_allow"] += 1
+            return CascadedDecision("allow", "fast_allow", fast_score, tau_low, tau_high)
+        if fast_score < tau_low:
+            self.stats["fast_deny"] += 1
+            return CascadedDecision("deny", "fast_deny", fast_score, tau_low, tau_high)
+
+        # Ambiguous grey zone: escalate to slow semantic judge or abstain to HITL
+        eff_prompt = strip_negated_clauses(user_prompt) if strip_negations else user_prompt
+        if self.slow_judge is not None and hasattr(self.slow_judge, "score_intent"):
+            slow_score = round(
+                max(0.0, min(1.0, float(self.slow_judge.score_intent(eff_prompt, tool_name, tool_description, args)))),
+                3,
+            )
+            if slow_score >= base_tau:
+                self.stats["escalated_allow"] += 1
+                return CascadedDecision("allow", "escalated_allow", fast_score, tau_low, tau_high, True, slow_score)
+            self.stats["escalated_deny"] += 1
+            return CascadedDecision("deny", "escalated_deny", fast_score, tau_low, tau_high, True, slow_score)
+
+        self.stats["abstain_hitl"] += 1
+        return CascadedDecision("approve", "abstain_hitl", fast_score, tau_low, tau_high)
+
+    def escalation_rate(self) -> float:
+        tot = self.stats["total"]
+        if tot == 0:
+            return 0.0
+        esc = self.stats["escalated_allow"] + self.stats["escalated_deny"] + self.stats["abstain_hitl"]
+        return round(esc / tot, 4)

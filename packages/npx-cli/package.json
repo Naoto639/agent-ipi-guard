@@ -1,6 +1,6 @@
 {
   "name": "agent-ipi-guard",
-  "version": "5.1.0",
+  "version": "6.0.0",
   "description": "Zero-config launcher for Agent-IPI Guard — 5-layer runtime IPI firewall, Streamable HTTP & Multi-Server MCP proxy, SARIF scanner, and Claude Code/Cursor Hooks.",
   "license": "Apache-2.0",
   "type": "module",
@@ -26,7 +26,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/agent-ipi-guard/agent-ipi-guard.git",
+    "url": "https://github.com/Naoto639/agent-ipi-guard.git",
     "directory": "packages/npx-cli"
   }
 }

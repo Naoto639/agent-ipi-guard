@@ -70,7 +70,8 @@ def _extract_latest_prompt_from_transcript(transcript_path: str) -> str:
 
 def _hydrate_guard(policy: GuardPolicy, snap: SessionStateSnapshot | None, user_prompt: str) -> AgentIPIGuard:
     guard = AgentIPIGuard(policy=policy)
-    prompt = user_prompt or (snap.user_prompt if snap else "")
+    prev_prompt = snap.user_prompt if snap else ""
+    prompt = user_prompt or prev_prompt
     if prompt:
         guard.start_session(prompt)
     if snap is not None:
@@ -81,6 +82,15 @@ def _hydrate_guard(policy: GuardPolicy, snap: SessionStateSnapshot | None, user_
         guard.gateway.untrusted_emails.update(snap.untrusted_emails)
         guard.gateway.untrusted_hosts.update(snap.untrusted_hosts)
         guard.gateway.approved_call_keys.update(snap.approved_call_keys)
+        guard.gateway.approved_grants.update(snap.approved_grants)
+        guard.gateway.session_call_count = snap.session_call_count
+        guard.gateway.session_high_risk_call_count = snap.session_high_risk_call_count
+        guard.gateway.session_egress_bytes = snap.session_egress_bytes
+        guard.gateway.turn_index = snap.turn_index
+        guard.gateway.last_taint_turn = snap.last_taint_turn
+        guard.gateway.artifact_graph.load_state(snap.artifact_graph_state)
+        if user_prompt and prev_prompt and user_prompt.strip() != prev_prompt.strip():
+            guard.advance_turn(user_prompt)
     return guard
 
 
@@ -95,6 +105,13 @@ def _snapshot_guard(session_id: str, guard: AgentIPIGuard) -> SessionStateSnapsh
         untrusted_emails=sorted(guard.gateway.untrusted_emails),
         untrusted_hosts=sorted(guard.gateway.untrusted_hosts),
         approved_call_keys=sorted(guard.gateway.approved_call_keys),
+        approved_grants=dict(guard.gateway.approved_grants),
+        session_call_count=guard.gateway.session_call_count,
+        session_high_risk_call_count=guard.gateway.session_high_risk_call_count,
+        session_egress_bytes=guard.gateway.session_egress_bytes,
+        turn_index=guard.gateway.turn_index,
+        last_taint_turn=guard.gateway.last_taint_turn,
+        artifact_graph_state=guard.gateway.artifact_graph.export_state(),
     )
 
 

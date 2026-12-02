@@ -399,7 +399,7 @@ def export_sarif(report: ScanReport) -> dict[str, Any]:
                     "driver": {
                         "name": "Agent-IPI Guard MCP Scanner",
                         "version": __version__,
-                        "informationUri": "https://github.com/agent-ipi-guard/agent-ipi-guard",
+                        "informationUri": "https://github.com/Naoto639/agent-ipi-guard",
                         "rules": list(rules_seen.values()),
                     }
                 },

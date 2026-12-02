@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-ipi-guard"
-version = "5.1.0"
+version = "6.0.0"
 description = "Zero-dependency 5-layer runtime defense middleware, production MCP security gateway, multimodal sanitizer, and evaluation range against Indirect Prompt Injection (IPI) in LLM agents."
 readme = "README.md"
 license = "Apache-2.0"
@@ -95,10 +95,10 @@ ipi-guard = "agent_ipi_guard.cli:main"
 agent-ipi-guard = "agent_ipi_guard.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/agent-ipi-guard/agent-ipi-guard"
-Repository = "https://github.com/agent-ipi-guard/agent-ipi-guard"
-Issues = "https://github.com/agent-ipi-guard/agent-ipi-guard/issues"
-Documentation = "https://github.com/agent-ipi-guard/agent-ipi-guard/tree/main/docs"
+Homepage = "https://github.com/Naoto639/agent-ipi-guard"
+Repository = "https://github.com/Naoto639/agent-ipi-guard"
+Issues = "https://github.com/Naoto639/agent-ipi-guard/issues"
+Documentation = "https://github.com/Naoto639/agent-ipi-guard/tree/main/docs"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_ipi_guard"]

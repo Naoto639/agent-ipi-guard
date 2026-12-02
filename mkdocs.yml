@@ -1,7 +1,7 @@
 site_name: Agent-IPI Guard
 site_description: Zero-Dependency 5-Layer Runtime Defense Middleware, Production Streamable HTTP MCP Security Gateway, IDE Hooks & Multimodal Sanitizer
-repo_name: agent-ipi-guard/agent-ipi-guard
-repo_url: https://github.com/agent-ipi-guard/agent-ipi-guard
+repo_name: Naoto639/agent-ipi-guard
+repo_url: https://github.com/Naoto639/agent-ipi-guard
 
 theme:
   name: material
@@ -44,3 +44,5 @@ nav:
   - Benchmarks:
       - Core & Cross-Model Summary: benchmarks_summary.md
       - External Public Benchmarks: external_benchmarks.md
+      - Live Multi-Model 4-Regime Eval: LIVE_MULTI_MODEL_BENCHMARK.md
+      - Live Adaptive PAIR Red-Teaming: LIVE_PAIR_REDTEAM.md

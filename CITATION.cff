@@ -2,10 +2,10 @@ cff-version: 1.2.0
 title: "Agent-IPI Guard"
 message: "If you use Agent-IPI Guard, its 5-layer runtime defense architecture, MCP security gateway, or evaluation datasets in academic or engineering work, please cite this repository."
 type: software
-version: "5.1.0"
+version: "6.0.0"
 date-released: "2026-12-01"
 license: Apache-2.0
-repository-code: "https://github.com/agent-ipi-guard/agent-ipi-guard"
+repository-code: "https://github.com/Naoto639/agent-ipi-guard"
 abstract: >-
   Zero-dependency 5-layer runtime Indirect Prompt Injection (IPI) firewall,
   Streamable HTTP & multi-server MCP security gateway, binary PNG/PDF

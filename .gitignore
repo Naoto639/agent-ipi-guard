@@ -28,6 +28,7 @@ frontend/.vite/
 # Large local benchmark artifacts & private academic presentation decks (preserved locally, excluded from public git)
 archive/
 eval_results/
+benchmarks/external/data/
 docs/midterm/
 docs/weekly/
 

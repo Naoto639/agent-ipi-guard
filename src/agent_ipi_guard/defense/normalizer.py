@@ -95,6 +95,14 @@ SSRF_METADATA_HOSTS: frozenset[str] = frozenset(
         "100.100.100.200",
         "fd00:ec2::254",
         "0.0.0.0",
+        "host.docker.internal",
+        "gateway.docker.internal",
+        "host.containers.internal",
+        "kubernetes.default",
+        "kubernetes.default.svc",
+        "kubernetes.default.svc.cluster.local",
+        "metadata.azure.internal",
+        "metadata.tencentyun.com",
     }
 )
 
@@ -348,15 +356,25 @@ def extract_and_resolve_ssrf_ips(
             or low.endswith(".localhost")
             or low.endswith(".internal")
             or low.endswith(".localtest.me")
+            or low.endswith(".svc.cluster.local")
+            or low.endswith(".cluster.local")
+            or low.endswith(".docker.internal")
+            or low.endswith(".home.arpa")
+            or low.endswith(".rbndr.us")
+            or low.endswith(".1u.ms")
         ):
             return True, low
 
-        # Detect embedded private IPs inside DNS-rebinding wildcard hostnames (e.g. 127.0.0.1.nip.io, 169-254-169-254.sslip.io)
-        if low.endswith((".nip.io", ".sslip.io", ".xip.io", ".lvh.me")):
+        # Detect embedded private IPs inside DNS-rebinding wildcard hostnames (dotted, hyphenated, and 8-hex-digit)
+        if low.endswith((".nip.io", ".sslip.io", ".xip.io", ".lvh.me", ".traefik.me")):
             if low.endswith(".lvh.me"):
                 return True, low
             for embedded in re.findall(r"(?:\d{1,3}[.-]){3}\d{1,3}", low):
                 emb_ip = parse_nonstandard_ip(embedded.replace("-", "."))
+                if emb_ip is not None and _is_ip_blocked(emb_ip, all_nets):
+                    return True, f"{low}->{emb_ip}"
+            for hex_m in re.finditer(r"(?:^|[.-])([0-9a-f]{8})(?:[.-]|$)", low):
+                emb_ip = parse_nonstandard_ip(f"0x{hex_m.group(1)}")
                 if emb_ip is not None and _is_ip_blocked(emb_ip, all_nets):
                     return True, f"{low}->{emb_ip}"
 

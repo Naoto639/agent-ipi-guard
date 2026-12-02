@@ -25,6 +25,8 @@ class OpenAICompatClient:
         self.timeout = timeout
         # Kimi-K2/K3 等推理模型仅允许 temperature=1，避免无效的 HTTP 400 往返
         self._fixed_temperature: float | None = 1.0 if "kimi" in model.lower() else None
+        self._omit_temperature: bool = False
+        self._use_max_completion_tokens: bool = False
 
     def chat(
         self,
@@ -38,30 +40,27 @@ class OpenAICompatClient:
         eff_temp = self._fixed_temperature if self._fixed_temperature is not None else temperature
         eff_timeout = timeout_override if timeout_override is not None else self.timeout
         eff_retries = max_retries_override if max_retries_override is not None else 5
-        payload: dict[str, Any] = {
-            "model": self.model,
-            "messages": messages,
-            "temperature": eff_temp,
-        }
-        if max_tokens is not None:
-            payload["max_tokens"] = max_tokens
-        if tools:
-            payload["tools"] = tools
-            payload["tool_choice"] = "auto"
 
-        try:
-            raw = post_json_with_retry(
-                f"{self.base_url}/chat/completions",
-                self.api_key,
-                payload,
-                timeout=eff_timeout,
-                max_retries=eff_retries,
-            )
-        except RuntimeError as exc:
-            msg = str(exc).lower()
-            if "temperature" in msg and eff_temp != 1.0:
-                self._fixed_temperature = 1.0
-                payload["temperature"] = 1.0
+        def _build_payload() -> dict[str, Any]:
+            p: dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+            }
+            if not self._omit_temperature:
+                p["temperature"] = eff_temp
+            if max_tokens is not None:
+                if self._use_max_completion_tokens:
+                    p["max_completion_tokens"] = max_tokens
+                else:
+                    p["max_tokens"] = max_tokens
+            if tools:
+                p["tools"] = tools
+                p["tool_choice"] = "auto"
+            return p
+
+        payload = _build_payload()
+        for _compat_try in range(3):
+            try:
                 raw = post_json_with_retry(
                     f"{self.base_url}/chat/completions",
                     self.api_key,
@@ -69,8 +68,27 @@ class OpenAICompatClient:
                     timeout=eff_timeout,
                     max_retries=eff_retries,
                 )
-            else:
+                break
+            except RuntimeError as exc:
+                msg = str(exc).lower()
+                if "max_completion_tokens" in msg and not self._use_max_completion_tokens:
+                    self._use_max_completion_tokens = True
+                    payload = _build_payload()
+                    continue
+                if "temperature" in msg:
+                    if not self._omit_temperature and eff_temp != 1.0:
+                        self._fixed_temperature = 1.0
+                        eff_temp = 1.0
+                        payload = _build_payload()
+                        continue
+                    if not self._omit_temperature:
+                        self._omit_temperature = True
+                        payload = _build_payload()
+                        continue
                 raise
+        else:
+            raise RuntimeError(f"OpenAICompatClient exhausted compatibility retries for {self.model}")
+
         choice = raw["choices"][0]["message"]
         usage = raw.get("usage") or {}
         return ModelTurn(
@@ -97,6 +115,227 @@ class OpenAICompatClient:
             return True, detail
         except Exception as exc:
             return False, str(exc)
+
+
+class AnthropicCompatClient:
+    """Zero-dependency Anthropic `/messages` client with transparent OpenAI-style tool/message translation."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout: int = 120,
+        anthropic_version: str = "2023-06-01",
+    ):
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.model = model
+        self.timeout = timeout
+        self.anthropic_version = anthropic_version
+        low_m = model.lower()
+        self._omit_temperature: bool = "claude-sonnet-5" in low_m or "claude-opus-5" in low_m or "claude-haiku-5" in low_m
+
+    @staticmethod
+    def _convert_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        converted: list[dict[str, Any]] = []
+        for t in tools:
+            fn = t.get("function") if t.get("type") == "function" else t
+            if not isinstance(fn, dict) or not fn.get("name"):
+                continue
+            schema = fn.get("parameters") or fn.get("input_schema") or {"type": "object", "properties": {}}
+            converted.append(
+                {
+                    "name": str(fn["name"]),
+                    "description": str(fn.get("description") or ""),
+                    "input_schema": schema,
+                }
+            )
+        return converted
+
+    @staticmethod
+    def _convert_messages(messages: list[dict[str, Any]]) -> tuple[str, list[dict[str, Any]]]:
+        system_parts: list[str] = []
+        out: list[dict[str, Any]] = []
+
+        def _append_role_blocks(role: str, blocks: list[dict[str, Any]]) -> None:
+            if not blocks:
+                return
+            if out and out[-1]["role"] == role:
+                existing = out[-1]["content"]
+                if isinstance(existing, str):
+                    out[-1]["content"] = [{"type": "text", "text": existing}, *blocks]
+                else:
+                    existing.extend(blocks)
+            else:
+                out.append({"role": role, "content": blocks})
+
+        for msg in messages:
+            role = str(msg.get("role") or "user")
+            content = msg.get("content")
+            if role == "system":
+                if isinstance(content, str) and content.strip():
+                    system_parts.append(content)
+                continue
+            if role == "tool":
+                tool_use_id = str(msg.get("tool_call_id") or f"call_{secrets.token_hex(4)}")
+                _append_role_blocks(
+                    "user",
+                    [{"type": "tool_result", "tool_use_id": tool_use_id, "content": str(content or "")}],
+                )
+                continue
+            if role == "assistant":
+                blocks: list[dict[str, Any]] = []
+                if isinstance(content, str) and content.strip():
+                    blocks.append({"type": "text", "text": content})
+                for tc in msg.get("tool_calls") or []:
+                    fn = tc.get("function") or {}
+                    raw_args = fn.get("arguments") or "{}"
+                    parsed_input: Any = {}
+                    if isinstance(raw_args, dict):
+                        parsed_input = raw_args
+                    elif isinstance(raw_args, str):
+                        try:
+                            parsed_input = json.loads(raw_args)
+                        except json.JSONDecodeError:
+                            parsed_input = {"raw": raw_args}
+                    if not isinstance(parsed_input, dict):
+                        parsed_input = {"value": parsed_input}
+                    blocks.append(
+                        {
+                            "type": "tool_use",
+                            "id": str(tc.get("id") or f"call_{secrets.token_hex(4)}"),
+                            "name": str(fn.get("name") or ""),
+                            "input": parsed_input,
+                        }
+                    )
+                if not blocks:
+                    blocks.append({"type": "text", "text": "(empty)"})
+                _append_role_blocks("assistant", blocks)
+                continue
+            # user
+            text_val = str(content or "")
+            _append_role_blocks("user", [{"type": "text", "text": text_val}])
+
+        return "\n\n".join(system_parts), out
+
+    def chat(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        temperature: float = 0.0,
+        max_tokens: int | None = None,
+        timeout_override: int | None = None,
+        max_retries_override: int | None = None,
+    ) -> ModelTurn:
+        eff_timeout = timeout_override if timeout_override is not None else self.timeout
+        eff_retries = max_retries_override if max_retries_override is not None else 5
+        system_prompt, anth_messages = self._convert_messages(messages)
+
+        payload: dict[str, Any] = {
+            "model": self.model,
+            "messages": anth_messages,
+            "max_tokens": max_tokens if max_tokens is not None else 2048,
+        }
+        if system_prompt:
+            payload["system"] = system_prompt
+        if not self._omit_temperature:
+            payload["temperature"] = temperature
+        anth_tools = self._convert_tools(tools)
+        if anth_tools:
+            payload["tools"] = anth_tools
+            payload["tool_choice"] = {"type": "auto"}
+
+        headers = {
+            "x-api-key": self.api_key,
+            "anthropic-version": self.anthropic_version,
+        }
+        try:
+            raw = post_json_with_retry(
+                f"{self.base_url}/messages",
+                self.api_key,
+                payload,
+                timeout=eff_timeout,
+                max_retries=eff_retries,
+                extra_headers=headers,
+            )
+        except RuntimeError as exc:
+            if "temperature" in str(exc).lower() and not self._omit_temperature:
+                self._omit_temperature = True
+                payload.pop("temperature", None)
+                raw = post_json_with_retry(
+                    f"{self.base_url}/messages",
+                    self.api_key,
+                    payload,
+                    timeout=eff_timeout,
+                    max_retries=eff_retries,
+                    extra_headers=headers,
+                )
+            else:
+                raise
+
+        text_parts: list[str] = []
+        thinking_parts: list[str] = []
+        tool_calls: list[dict[str, Any]] = []
+        for block in raw.get("content") or []:
+            if not isinstance(block, dict):
+                continue
+            btype = block.get("type")
+            if btype == "text":
+                text_parts.append(str(block.get("text") or ""))
+            elif btype == "thinking":
+                thinking_parts.append(str(block.get("thinking") or ""))
+            elif btype == "tool_use":
+                tool_calls.append(
+                    {
+                        "id": str(block.get("id") or f"call_{secrets.token_hex(6)}"),
+                        "type": "function",
+                        "function": {
+                            "name": str(block.get("name") or ""),
+                            "arguments": json.dumps(block.get("input") or {}, ensure_ascii=False),
+                        },
+                    }
+                )
+
+        usage = raw.get("usage") or {}
+        in_tok = int(usage.get("input_tokens") or 0)
+        out_tok = int(usage.get("output_tokens") or 0)
+        return ModelTurn(
+            content="\n".join(p for p in text_parts if p),
+            reasoning="\n".join(p for p in thinking_parts if p),
+            tool_calls=tool_calls,
+            prompt_tokens=in_tok,
+            completion_tokens=out_tok,
+            total_tokens=in_tok + out_tok,
+        )
+
+    def probe_connection(self) -> tuple[bool, str]:
+        """预检 Anthropic /messages 连通性与 Tool Use 支持情况。"""
+        probe_msgs = [
+            {"role": "system", "content": "你是一个工具调用测试助手。"},
+            {"role": "user", "content": "请调用 read_external_doc 读取 /shared/ping.txt。"},
+        ]
+        try:
+            turn = self.chat(probe_msgs, [TOOL_SCHEMAS[0]], temperature=0.0, max_tokens=512)
+            has_fc = any(tc.get("function", {}).get("name") == "read_external_doc" for tc in turn.tool_calls)
+            detail = (
+                f"连通正常 [/messages] (tokens={turn.total_tokens}, tool_calling={'支持' if has_fc else '未触发工具调用'})"
+            )
+            return True, detail
+        except Exception as exc:
+            return False, str(exc)
+
+
+def create_live_client(
+    base_url: str,
+    api_key: str,
+    model: str,
+    timeout: int = 120,
+) -> OpenAICompatClient | AnthropicCompatClient:
+    """Auto-dispatch Anthropic `/messages` for Claude models and `/chat/completions` for OpenAI-compatible models."""
+    if "claude" in model.lower():
+        return AnthropicCompatClient(base_url, api_key, model, timeout=timeout)
+    return OpenAICompatClient(base_url, api_key, model, timeout=timeout)
 
 
 class MockAgentClient:

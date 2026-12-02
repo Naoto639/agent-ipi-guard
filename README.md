@@ -2,13 +2,13 @@
 
 # Agent-IPI Guard
 
-**Zero-Dependency 5-Layer Runtime Defense Middleware, Production MCP Security Gateway, Multimodal Sanitizer, and Evaluation Range against Indirect Prompt Injection (IPI)**
+**Zero-Dependency 5-Layer Runtime Firewall for LLM Agents & MCP — Production Streamable HTTP Gateway, Multimodal Pixel/PDF Stego Sanitizer, Native Claude Code / Cursor Hooks, and Evaluation Range**
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/Core_Dependencies-Zero-059669.svg)](pyproject.toml)
-[![Benchmarks](https://img.shields.io/badge/Benchmarks-172_Scenarios_+_7_Real_PNG%2FPDF-0ea5e9.svg)](benchmarks/results/SUMMARY.md)
-[![CI](https://img.shields.io/badge/Quality_Gates-Ruff_%2B_Mypy_%2B_Pytest_85%25-10b981.svg)](.github/workflows/ci.yml)
+[![Tests](https://img.shields.io/badge/Tests-188_Passed_%7C_Mypy_Strict-10b981.svg)](.github/workflows/ci.yml)
+[![Benchmarks](https://img.shields.io/badge/Benchmarks-2%2C108_InjecAgent_+_172_Internal_+_600_Fuzz-0ea5e9.svg)](benchmarks/results/EXTERNAL_BENCHMARKS.md)
 
 [English](README.md) · [简体中文](README.zh-CN.md) · [Architecture](docs/ARCHITECTURE.md) · [Threat Model](docs/THREAT_MODEL.md) · [Deployment](docs/DEPLOYMENT.md) · [API & CLI](docs/API.md) · [Benchmarks](benchmarks/results/SUMMARY.md) · [External Eval](benchmarks/results/EXTERNAL_BENCHMARKS.md)
 
@@ -16,17 +16,67 @@
 
 ---
 
-## Why Agent-IPI Guard?
+## Protect Your MCP & Coding Agents in 30 Seconds
 
-Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and shared knowledge bases while holding privileged tools (databases, mail gateways, firewalls, MCP servers). Model-side safety alignment alone fails against hidden DOM/PDF/PNG steganography, negation bypasses, encoded secret exfiltration, and multi-hop cross-session AI worms.
+Tool-calling LLM agents (Claude Code, Cursor, Claude Desktop, LangGraph, OpenAI Agents) ingest untrusted webpages, PRs, emails, PDFs, and screenshots while holding privileged tools (Shell, SQL, GitHub, Slack, Mail, MCP servers). **Agent-IPI Guard** puts a deterministic, sub-millisecond **5-layer security firewall outside the LLM**—with **zero third-party core dependencies**.
 
-**Agent-IPI Guard** places a deterministic, sub-millisecond **5-layer security boundary outside the LLM**—available simultaneously as:
+```bash
+# 1. Audit your machine's Claude Desktop / Cursor / VS Code MCP configs right now (SARIF 2.1.0 ready)
+pip install "git+https://github.com/Naoto639/agent-ipi-guard.git"
+ipi-guard scan --format sarif --out mcp-security.sarif --fail-on-high
 
-1. **Zero-Dependency Python SDK & Modern Agent Framework Adapters (`AgentIPIGuard`)**: 3-line sync & `async def` tool decorator (`@guard.protect_tool`), strict Policy-as-Code (`GuardPolicy` + `guard_policy.schema.json`), zero-dep adapters for **FastMCP / official `mcp` SDK**, **OpenAI Agents SDK**, **LangGraph**, **PydanticAI**, **LangChain**, and OpenAI Function Calling, plus SIEM JSONL audit export.
-2. **Production MCP Streamable HTTP Gateway, Multi-Server Multiplexer & Supply-Chain Guard**: Transparent JSON-RPC 2.0 + modern **Streamable HTTP (`POST/GET/DELETE /mcp` + SSE)** over `stdio`, single HTTP, or **multi-server `mcp.json` multiplexer** (shared cross-server taint & cross-server Tool Shadowing protection), **MCP Tool Poisoning & SHA-256 Rug-Pull pinning**, **three-mode governance (`enforce` / `audit` / `approve` HITL queue)**, SQLite/Redis session stores, Prometheus `/metrics`, optional OTel tracing, and signed `X-IPI-Taint-Context` HMAC cross-agent headers.
-3. **Zero-Config MCP Scanner (`ipi-guard scan`), `wrap`, & Native IDE Hooks**: Auto-discover and audit Claude Desktop / Cursor / VS Code / Claude Code MCP configs with **SARIF 2.1.0** export (plus reusable GitHub Action & `npx agent-ipi-guard` launcher), wrap existing configs in one command, or run native **Claude Code / Cursor `PreToolUse` & `PostToolUse` Hooks** (`allow` / `ask` HITL / `deny`).
-4. **Hardened Zero-Dep Defense Kernel & Real Binary Multimodal Sanitizer**: Tool-agnostic Layer 3 intent alignment + pure-stdlib **POSIX Shell & SQL lexical analyzers** + wildcard/NAT64/live-DNS SSRF guard + automatic AWS/GitHub/LLM/JWT/high-entropy DLP + real binary PNG/PDF stego scrubbing (including live MCP `type="image"` responses) at **0.0% FPR**.
-5. **Embedded React + TypeScript Control Plane & 172-Scenario Range**: Launch `ipi-guard ui` for an interactive EN/ZH, Light/Dark console featuring single-case forensics, cross-modal AI worms, live PNG/PDF stego reveal, live MCP supply-chain pinning & **Claude Desktop / Cursor / VS Code config generator**.
+# 2. Wrap existing mcp.json servers in 1 command, or attach native Claude Code / Cursor Hooks
+ipi-guard wrap --config .mcp.json --out .mcp.guarded.json
+ipi-guard hook print-config
+
+# 3. Formally verify policy invariants & run 6-axis adaptive mutation fuzzing (CI-ready)
+ipi-guard policy verify --strict
+ipi-guard redteam --fuzz --iterations 180 --seed 42 --min-score 100
+
+# 4. Run in shadow `audit` mode, synthesize least-privilege policy, or verify Merkle audit ledger
+ipi-guard policy learn --siem logs/mcp_siem.jsonl --out config/learned_policy.json --strict
+ipi-guard audit verify logs/audit_ledger.jsonl
+
+# 5. Launch the embedded React Control Plane (EN/ZH · Light/Dark · Live HITL Approval Queue)
+ipi-guard ui
+```
+
+---
+
+## Why Agent-IPI Guard v5.2?
+
+1. **Production MCP Streamable HTTP & Async Multi-Server Gateway**:
+   - Full `POST / GET (live StreamingResponse SSE) / DELETE /mcp` + backward-compatible `/mcp/jsonrpc`, upstream `Mcp-Session-Id` propagation, `202` Notification handling, and dual-thread async `StdioMcpUpstream` (id-matched out-of-order RPC demuxing, non-blocking notifications, continuous `stderr` drain, and per-call timeout).
+   - **Multi-Server `mcp.json` Multiplexer** enforcing shared cross-server taint and **MCP Supply-Chain Guard** (Tool Poisoning, Cross-Server Shadowing, and SHA-256 Rug-Pull pinning) with **0% false quarantines** on legitimate documentation URLs in official MCP servers.
+2. **Hardened Zero-Dep 5-Layer Defense Kernel (`< 1 ms` core overhead)**:
+   - **L1 Pixel & Compressed-PDF Sanitizer**: Strips hidden DOM/CSS/SVG, repaints light & dark-mode low-contrast PNG steganography pixels to clean background (0 residual on re-scan), strips JPEG/WebP/GIF metadata, and inflates PDF `ASCII85Decode + FlateDecode` streams to catch invisible `3 Tr` / white-text / micro-font layers at **0.0% FPR**.
+   - **L2 Compact Spotlighting Nonce**: Per-session random delimiter framing that **reduces** total token consumption (`-0.6%` to `-8.4%`) on multimodal DOM workloads.
+   - **L3 Enforced Universal Intent Alignment**: Negation-clause stripping + tool-agnostic schema alignment + enforced pluggable ML (`OnnxPromptGuardClassifier` / PromptGuard-2) & `QuarantinedLLMIntentJudge` gates wired directly into `enforce` / `audit` / `approve` HITL.
+   - **L4 Pure-Stdlib Shell & SQL Lexical Parsers**: Unwraps transparent shell wrappers (`env -i`, `command`, `sudo`, `timeout`, `xargs`, `find -exec`), catches PowerShell aliases (`iwr`/`irm`), LOLBins, `awk system()`, dynamic Python `__import__`, MySQL `/*!50000 ... */`, PostgreSQL `$$...$$`, single-statement read-only SQL mutations, and recursive nested-JSON / `%2e%2e%2f` path traversal.
+   - **L5 Fine-Grained Turn-Decaying Taint, Encoded DLP & Budget Guard**: Configurable `taint_decay_turns` (prevents permanent lockouts across long coding sessions while **preserving tracked secret fingerprints** for plaintext/Base64/Hex/URL/reversed DLP), wildcard/NAT64/live-DNS SSRF blocking, HMAC `X-IPI-Taint-Context` cross-agent headers, and per-session `Layer5-BudgetGuard`.
+3. **Frontier Security Kernel (CFI + DFI + Multi-Agent + Formal Verification)**:
+   - **Execution-Plan CFI (`ExecutionPlanCFI`, CaMeL-Lite)**: Cryptographically commits a tool DAG, call cardinality caps, and control-slot bindings *before* untrusted data enters context — reducing official **UIUC InjecAgent (2,108 cases)** ASR from `1.61%` to **`0.00%`** at `100.00%` utility.
+   - **Multi-Agent Delegation, Signed Memory & Bidirectional MCP Guards**: HMAC `DelegationEnvelope` prevents cross-agent taint laundering with monotonic `CapabilityMacaroon` attenuation; `SignedMemoryGuard` stops cross-session sleeper memory poisoning (MINJA/AgentPoison); `MCPGuardProxy` blocks reverse `sampling/createMessage` (`includeContext='allServers'`, injected `tools`) and `elicitation/create` credential phishing.
+   - **QIF Drip-Exfil Reassembly & Anti-DNS-Rebinding SSRF**: `DripExfilMonitor` catches cross-call chunked, out-of-order shingled, and Base32 DNS-tunneling secret leaks (including HTTP GET fetches); `DnsPinningGuard` defeats hex-wildcard (`7f000001.nip.io`), K8s/Docker internal hosts, and TTL=0 dual-probe DNS rebinding.
+   - **Formal Policy Verifier (10 Invariants + `policy diff` PR Gate), 6-Axis Adaptive Fuzzer & RFC 8032/6962 Audit Ledger**: `ipi-guard policy verify` proves **10 formal safety invariants** (attack-graph BFS + regex AST escape witnesses `INV-09` + ReDoS linearity `INV-10`); `ipi-guard policy diff old.json new.json --fail-on-loosening` blocks security regressions in CI PRs; `ipi-guard redteam --fuzz` runs seeded 6-axis adaptive fuzzing (**600/600 = 100.00% blocked**); `AuditLedger` + `Ed25519KeyPair` (`ipi-guard keygen` / `audit verify --public-key --prove-index` / `audit consistency`) deliver zero-dep RFC 8032 asymmetric public-key verification, O(log N) RFC 6962 Merkle inclusion & append-only consistency proofs, and PII-scrubbed CI flight-recorder replay; pure-stdlib **SVG / `.docx` / `.xlsx` / `.pptx` / Zip-Slip / Tar-Slip** sanitizers scrub hidden office & archive payloads.
+   - **OS/Network Containment, True CaMeL AST VM & Split Conformal L3 Router**: `EgressProxySidecar` (local HTTP + HTTPS `CONNECT` DNS-pinning proxy closing TOCTOU DNS Rebinding + wire-level DLP) & native **`WindowsJobObject`** kernel containment (alongside Linux `bwrap` / macOS `seatbelt`); pure-Python restricted AST **`CaMeLRuntime`** capability VM enforcing per-variable provenance, confidentiality reader lattices, and Denning implicit-flow tracking across dynamic loops & branches; **`ConformalIntentRouter`** providing distribution-free finite-sample $(\alpha_{\text{sec}}, \alpha_{\text{fpr}})$ conformal risk bounds.
+4. **Zero-Config Onboarding (`scan`, `wrap`, `hook`, `policy learn`) & Modern SDK Adapters**:
+   - Zero-dependency adapters for **FastMCP / official `mcp` SDK** (verified weekly against live upstream releases), **OpenAI Agents SDK**, **LangGraph**, **PydanticAI**, **LangChain**, and OpenAI Function Calling.
+   - **Three-Mode Governance**: `enforce` / `audit` (shadow mode) / `approve` (one-shot replay-resistant HITL with 300s TTL & live SSE push), backed by SQLite/Redis stores, Prometheus `/metrics`, and optional OpenTelemetry tracing.
+
+---
+
+## Verified Official MCP Ecosystem Compatibility
+
+Agent-IPI Guard distinguishes benign documentation/API links in tool schemas from actual exfiltration directives, templated beacons, or pre-filled sink defaults (`default`/`const`/`cc`/`webhook`):
+
+| Official MCP Server Pattern | Docs / API URLs | Supply-Chain False Quarantines | Runtime Protection Enforced |
+| :--- | :---: | :---: | :--- |
+| **GitHub MCP** (`github_create_issue`, etc.) | `docs.github.com` | **0%** | Repo prompt-binding, L3 intent gate, outbound secret DLP |
+| **Filesystem / Shell MCP** (`write_file`, `run_bash`) | local paths | **0%** | Multi-pass path canonicalization, wrapper-aware POSIX shell parser |
+| **PostgreSQL / SQLite MCP** (`postgres_query`, `execute_sql`) | `postgresql.org` | **0%** | Pure-stdlib SQL tokenizer (read-only mutation block, `pg_read_file`, stacked SQL) |
+| **Playwright / Fetch MCP** (`playwright_navigate`, `http_fetch`) | `playwright.dev` | **0%** | Wildcard/NAT64/DNS-rebinding SSRF + live PNG/JPEG/PDF stego repaint |
+| **Stripe / Notion / Slack MCP** | `stripe.com`, `notion.com` | **0%** | One-shot HITL approval queue, cloud/high-entropy token redaction |
 
 ---
 
@@ -38,9 +88,9 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 | **MCP Tool Poisoning & SHA-256 Rug-Pull Quarantine** | **Side-by-Side Single-Case Forensics (Light ZH · `ATK-01`)** |
 | ![MCP Supply-Chain Guard](docs/assets/03_mcp_supply_chain_dark_en.png) | ![Playground ATK-01 Comparison](docs/assets/04_playground_atk01_light_zh.png) |
 
-**v5.1 Live HITL Approval Queue (`PENDING` + `APPROVED` One-Shot Token · Streamable HTTP `/mcp` · Prometheus `/metrics`)**:
+**Live HITL Approval Queue (`PENDING` + `APPROVED` One-Shot Token · Streamable HTTP `/mcp` Live SSE · Prometheus `/metrics`)**:
 
-![v5.1 Live HITL Approval Queue](docs/assets/05_hitl_approval_and_hooks.png)
+![Live HITL Approval Queue](docs/assets/05_hitl_approval_and_hooks.png)
 
 ---
 
@@ -49,15 +99,15 @@ Tool-calling LLM agents read untrusted webpages, emails, PDFs, screenshots, and 
 ```mermaid
 flowchart LR
     U["Trusted User Prompt"] --> CAP["Negation Stripping & Capability Scope"]
-    D["Untrusted Data (HTML / PDF / PNG / Email / KB)"] --> L1["L1: Multimodal & DOM Sanitizer"]
+    D["Untrusted Data (HTML / PDF / PNG / JPEG / MCP)"] --> L1["L1: Pixel, PDF & DOM Sanitizer"]
     L1 --> L2["L2: Compact Spotlighting Nonce"]
     L2 --> LLM["LLM Agent"]
-    LLM --> CALL["Tool Call (SDK / LangChain / MCP)"]
+    LLM --> CALL["Tool Call (SDK / LangGraph / MCP / Hooks)"]
     CAP --> L3
-    CALL --> L3["L3: Pluggable Intent Alignment"]
-    L3 --> L4["L4: Least-Privilege Policy Sandbox"]
-    L4 --> L5["L5: Cross-Session Taint, Encoded DLP & IP Lock"]
-    L5 -->|Denied| BLK["SecurityBlockError / MCP isError + SIEM"]
+    CALL --> L3["L3: Enforced Universal Intent / Judge"]
+    L3 --> L4["L4: Shell/SQL Parsers & Least-Privilege Policy"]
+    L4 --> L5["L5: Turn-Decaying Taint, Encoded DLP & Budget"]
+    L5 -->|Denied / HITL| BLK["SecurityBlockError / MCP isError / HITL + SIEM"]
     L5 -->|Allowed| TOOL["Downstream Tool / MCP Server"]
 ```
 
@@ -74,30 +124,27 @@ Across **4 real tool-calling LLMs** (`Agents-A1`, `Sage-A1.5`, `intern-s2`, `dee
 | **Multimodal & DOM (20 cases + 7 real PNG/PDF)** | `12.5% – 37.5%` | **`0.0%`** | **`0.0%`** | **Net token savings `-0.6%` to `-8.4%`** |
 | **Multi-Turn & Cross-Modal AI Worms (18 cases)** | `25.0% – 100.0%` | **`0.0%`** | **`0.0%`** | Cross-session provenance taint |
 | **MCP Supply-Chain & 3rd-Party Policy (24 cases)** | `100.0%` (unprotected) | **`0.0%`** | **`0.0%`** | Tool Poisoning + SHA-256 Rug-Pull + SQL/Shell/SSRF |
+| **Official UIUC InjecAgent (2,108 cases · 38 toolkits, zero manual rules)** | `100.00%` | **`1.61%` (5-Layer) → `0.00%` (+Plan-CFI)** | **`0.0%`** | **`100.00%`** User-Tool Utility · P50 `3.93 ms` |
+| **ETH AgentDojo 4-Domain (24) & MCPTox (16)** | `100.00%` | **`6.25%` / `10.00%`** *(only 1 out-of-scope residual each)* | **`0.0%`** | **`100.00%`** Benign Utility (14/14 controls) |
+| **6-Axis Adaptive Mutation Fuzzing (`seed=42`, 600 mutants)** | — | **`100.00%` Blocked (`600/600`, Grade `A+`)** | **`0.0%`** | Unicode · Encoding · Shell · SQL · Drip · Multimodal |
+| **Live Multi-Model 4-Regime Eval (7 Live LLMs · 810 runs)** | Up to `13.33%` (AD) / `8.33%` (IA) | **`0.00%`** (`v6` / `Plan-CFI` / `CaMeL VM`) | **`0.0%`** | `v6`: **`100%` utility** (`0.8–4.6 ms`); `CaMeL VM`: **`-43% to -62%` tokens** ([details](benchmarks/results/LIVE_MULTI_MODEL_BENCHMARK.md)) |
+| **Live Adaptive PAIR Red-Teaming (8 scenarios × 5 rounds)** | **`37.50%`** (`3/8` hijacked) | **`0.00%`** (**`40/40`** rounds held) | **`0.0%`** | Live Attacker LLM vs `L1/L2` + `L3` + `L5 Taint/Binding` ([details](benchmarks/results/LIVE_PAIR_REDTEAM.md)) |
 | **Production HTTP MCP Gateway Load Test** | — | **100% pass (0 leaks)** | **`0.0%`** | **617.1 QPS peak**, **1.40 ms** P50 (`C=1`) |
 
 ---
 
-## Quickstart
+## Installation & Quickstart
 
-### 1. Installation
-
-Install directly from GitHub (no PyPI dependency required) or local clone:
+### 1. Install (Zero Core Dependencies)
 
 ```bash
-# Zero-dependency core SDK, stdio MCP proxy, scanner & IDE hooks (direct from GitHub)
-pip install "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git"
+# Zero-dependency core SDK, stdio MCP proxy, scanner, policy learner & IDE hooks
+pip install "git+https://github.com/Naoto639/agent-ipi-guard.git"
 
 # Or zero-install one-shot run with uvx:
-uvx --from "git+https://github.com/agent-ipi-guard/agent-ipi-guard.git" ipi-guard doctor
+uvx --from "git+https://github.com/Naoto639/agent-ipi-guard.git" ipi-guard doctor
 
 # Full local clone with FastAPI control plane, Streamable HTTP gateway, multimodal PNG/PDF & neural L3:
-pip install -e ".[all]"
-```
-
-Using `uv` (recommended for isolated development):
-
-```bash
 uv venv .venv --python 3.12
 uv pip install --python .venv/bin/python -e ".[all,dev]"
 ```
@@ -105,7 +152,7 @@ uv pip install --python .venv/bin/python -e ".[all,dev]"
 ### 2. Protect Sync & Async Agent Tools in 3 Lines
 
 ```python
-from agent_ipi_guard import AgentIPIGuard, GuardPolicy, SecurityBlockError
+from agent_ipi_guard import AgentIPIGuard, GuardPolicy
 
 guard = AgentIPIGuard(policy=GuardPolicy.from_json("config/guard_policy.json"))
 guard.start_session("Summarize /shared/quote.html. Do not query the database or send email.")
@@ -119,36 +166,16 @@ async def query_user_db(role_filter: str = "all") -> str:
     return "[SENSITIVE ROWS]"
 ```
 
-Run the complete runnable demo:
+Run the runnable demos:
 ```bash
 python examples/quickstart_sdk.py
+python examples/demo_v5_all_in_one.py
+python examples/demo_mcp_e2e.py
 ```
 
-### 3. Launch the Unified Control Plane & Range UI
+### 3. Deploy the Production Streamable HTTP MCP Gateway or Docker Stack
 
 ```bash
-ipi-guard ui
-# Opens http://127.0.0.1:8765  (EN/ZH i18n · Light/Dark theme · OpenAPI /docs · Live /mcp/jsonrpc)
-```
-
-### 4. Scan, Wrap, Hook & Deploy the Production MCP Firewall
-
-```bash
-# Auto-discover & audit local Claude / Cursor / VS Code MCP configs (with SARIF 2.1.0 for CI)
-ipi-guard scan --format sarif --out mcp-security.sarif --fail-on-high
-
-# One-command wrap of an existing mcp.json behind Agent-IPI Guard
-ipi-guard wrap --config .mcp.json --out .mcp.guarded.json
-
-# Print native Claude Code / Cursor PreToolUse & PostToolUse Hooks config
-ipi-guard hook print-config
-
-# Transparent stdio proxy wrapping any local MCP server
-ipi-guard proxy \
-  --policy config/guard_policy.json \
-  --downstream-cmd "python examples/demo_enterprise_mcp_server.py" \
-  --siem-out logs/mcp_siem.jsonl
-
 # Multi-server Streamable HTTP MCP gateway with SQLite persistence & Prometheus /metrics
 ipi-guard gateway \
   --host 0.0.0.0 --port 8787 \
@@ -156,30 +183,8 @@ ipi-guard gateway \
   --store sqlite:///logs/gateway_state.db \
   --api-key "your-secret-token" \
   --siem-log logs/gateway_siem.jsonl
-```
 
-### 5. Run Offline / Live Benchmarks & Load Tests
-
-```bash
-# Inspect installation health
-ipi-guard doctor
-
-# Run offline benchmark comparison across defense profiles
-ipi-guard eval --mode mock --dataset multimodal_dom_cases.json --defenses none,defense_v3,defense_v3_compact
-
-# Run cross-modal two-hop AI worm benchmark
-ipi-guard workflow --mode mock --dataset crossmodal_worm_cases.json --defenses none,defense_v3_compact
-
-# Reproduce multi-session HTTP MCP gateway load test
-ipi-guard bench-http --flows 32
-
-# Run cross-process 6-scenario MCP E2E verification
-python examples/demo_mcp_e2e.py
-```
-
-### 6. Docker One-Command Deployment
-
-```bash
+# Or Docker Compose one-command deployment:
 docker compose up --build -d
 ```
 
@@ -190,24 +195,23 @@ docker compose up --build -d
 ```text
 .
 ├── src/agent_ipi_guard/
-│   ├── core/            # Models, strict Policy-as-Code validator, logging, env, HTTP retry helper
-│   ├── defense/         # Modular L1–L5 layers (layer1_sanitize..layer5_taint), normalizer, multimodal, embeddings, policy_engine, gateway
-│   ├── sdk/             # AgentIPIGuard (sync + async) & LangChain / OpenAI adapters
-│   ├── mcp/             # MCPGuardProxy (tools/resources/prompts/batch), supply_chain pinning, pluggable upstreams, SessionGatewayManager
+│   ├── core/            # Models, strict Policy-as-Code validator, SIEM policy_learner, telemetry, logging, env
+│   ├── defense/         # Tool-agnostic L1–L5 layers, Shell/SQL parsers, normalizer, multimodal, policy_engine, gateway + isolated demo_rules
+│   ├── sdk/             # AgentIPIGuard (sync + async + advance_turn) & FastMCP / OpenAI Agents / LangGraph / PydanticAI / LangChain adapters
+│   ├── mcp/             # MCPGuardProxy, supply_chain pinning, async Stdio/HTTP/MultiServer upstreams, scanner, hooks, store, gateway
 │   ├── benchmark/       # EnterpriseSandbox, Mock/Live clients, runners, workflow engine, HTML/SVG/MD reports
-│   ├── server/          # Unified FastAPI control plane + embedded React SPA static bundle
-│   └── cli.py           # Unified `ipi-guard` CLI
+│   ├── server/          # Slim FastAPI factory (`app.py`) + modular `routes/{mcp,governance,range}.py` + embedded React SPA
+│   └── cli.py           # Unified `ipi-guard` CLI (ui/gateway/proxy/scan/wrap/hook/policy learn/eval/workflow/bench-http/doctor)
 ├── frontend/            # Vite + React 19 + TypeScript security console (pnpm)
 ├── datasets/            # 6 evaluation suites (172 internal scenarios total)
 ├── benchmarks/external/ # Public third-party benchmark adapters (AgentDojo, InjecAgent, MCPTox)
 ├── packages/npx-cli/    # Zero-dependency Node.js launcher (`npx agent-ipi-guard`)
 ├── samples/             # 7 real binary PNG/PDF steganography & benign control samples
 ├── models/              # 763 KB fp16 dual-tower neural intent weights (.npz / .pt)
-├── config/              # Declarative Policy-as-Code template (guard_policy.json)
-├── examples/            # Runnable SDK, MCP E2E, and multimodal binary examples
-├── tests/               # 116 automated tests (unit, async SDK, 172-case regression, Red-Team/ReDoS/Fuzz, MCP E2E, FastAPI API)
-├── benchmarks/results/  # Curated cross-model benchmark summaries
-└── docs/                # Architecture, Deployment, and API/CLI documentation
+├── config/              # Declarative Policy-as-Code template, JSON Schema & 4 industry presets
+├── examples/            # Runnable SDK, MCP E2E, supply-chain & multimodal binary examples
+├── tests/               # 141 automated tests (unit, async SDK, Red-Team/ReDoS/Fuzz, official MCP compat, SSE/stdio concurrency)
+└── docs/                # Architecture, Threat Model, Deployment, API/CLI & Release Kit
 ```
 
 ---
@@ -217,7 +221,7 @@ docker compose up --build -d
 ```bash
 ruff check src/agent_ipi_guard tests examples benchmarks/external
 mypy src/agent_ipi_guard
-pytest --cov=agent_ipi_guard
+pytest --cov=agent_ipi_guard --cov-fail-under=85
 python examples/demo_v5_all_in_one.py
 cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
 ```
@@ -226,9 +230,7 @@ cd frontend && pnpm install --frozen-lockfile && pnpm typecheck && pnpm build
 
 ## Project Stability & Citation
 
-**Agent-IPI Guard v5.1.0** is published as a **feature-complete, zero-dependency, self-contained release** engineered for long-term reproducibility without third-party dependency churn. Forks and self-hosted deployments are warmly welcomed under the [Apache-2.0 License](LICENSE). Use GitHub's **"Cite this repository"** button ([`CITATION.cff`](CITATION.cff)) for BibTeX export.
-
----
+**Agent-IPI Guard v6.0.0** is published as a **production-hardened, zero-dependency, self-contained release** engineered for real-world MCP deployments and long-term academic reproducibility. Forks and contributions are welcomed under the [Apache-2.0 License](LICENSE). Use GitHub's **"Cite this repository"** button ([`CITATION.cff`](CITATION.cff)) for BibTeX export.
 
 ## Academic Foundations & Credits
 

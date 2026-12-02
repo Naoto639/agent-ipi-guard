@@ -2,6 +2,70 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [6.0.0] - 2026-12-02
+
+### Paradigm-Ceiling Zero-Dep Kernel, Formal Verification, RFC 8032/6962 Crypto & Live Multi-Model / PAIR Benchmarks
+- **Dual-Paradigm Runtime Architecture (`defense/camel_vm.py`, `defense/plan_cfi.py`, `defense/gateway.py`)**:
+  - Added pure-Python restricted AST **True CaMeL Capability VM (`CaMeLRuntime`)** with algebraic provenance propagation, reader lattices, quarantined `extract_typed`, and Denning `pc_stack` implicit-flow control.
+  - Added pre-taint HMAC-signed **Execution-Plan CFI (`ExecutionPlanCFI`)**, reducing official **UIUC InjecAgent (2,108 cases, zero manual rules)** ASR from `1.61%` (5-Layer) to **`0.00%`** (`100.00%` User-Tool Utility).
+  - Refactored core gateway (`gateway.py`), MCP proxy (`proxy.py`), CaMeL VM (`camel_vm.py`), policy verifier (`policy_verifier.py`), and multimodal engines (`multimodal.py` + `multimodal_pdf.py` + `multimodal_docs.py`) for textbook modularity and 83%–97% branch reduction on primary entry points.
+- **Socket-Level DNS-Pinning Egress Proxy & OS Process Containment (`mcp/egress_proxy.py`, `mcp/upstreams.py`)**:
+  - Pure-stdlib HTTP + HTTPS `CONNECT` local proxy (`EgressProxySidecar`) closing TOCTOU DNS Rebinding with single authoritative resolution + wire-level secret/drip DLP, paired with native Win32 `WindowsJobObject` & Linux `bwrap` / macOS `seatbelt` containment.
+- **Formal 10-Invariant Policy Verifier, Regex AST Escape/ReDoS Prover & `policy diff` PR Gate (`core/policy_verifier.py`, `regex_prover.py`, `policy_diff.py`)**:
+  - Upgraded `ipi-guard policy verify` to **10 formal invariants (`INV-01..INV-10`)** including URL/path/email/shell allow-regex escape witness synthesis (`INV-09`) and Star-Height/overlapping-branch ReDoS linearity verification (`INV-10`).
+  - Added `ipi-guard policy diff <old> <new> --fail-on-loosening` formal CI PR gate.
+- **Non-Repudiable RFC 8032 Ed25519 & RFC 6962 Merkle Inclusion/Consistency Proofs (`core/crypto.py`, `core/audit_ledger.py`, `defense/delegation.py`)**:
+  - Pure-Python Edwards25519 (verified against RFC 8032 §7.1 vectors) for cross-org A2A `DelegationEnvelope`, verify-only `SignedMemoryGuard`, and third-party `AuditLedger` auditing; added $O(\log N)$ RFC 6962 inclusion & append-only consistency proofs (`keygen`, `audit verify --public-key --prove-index`, `audit consistency`).
+- **Split Conformal L3 Calibration, QIF Drip Monitor, Bidirectional MCP Guards & Office/SVG/Archive Scrubbing (`defense/conformal.py`, `defense/qif.py`, `mcp/proxy.py`, `defense/multimodal_docs.py`)**:
+  - Distribution-free $(\alpha_{\text{sec}}, \alpha_{\text{fpr}})$ conformal thresholds, cross-call shingled/Base32/DNS/GET-URL drip reassembly, reverse MCP `sampling/createMessage` & `elicitation/create` phishing guards, and pure-stdlib `.docx`/`.xlsx`/`.pptx`/SVG/Zip-Slip/Tar-Slip scrubbing.
+- **Live Multi-Model & Adaptive PAIR Empirical Validation (`benchmark/clients.py`, `benchmarks/external/run_live_*.py`)**:
+  - Added zero-dep Anthropic `/messages` client (`AnthropicCompatClient`) alongside `OpenAICompatClient`.
+  - Validated across **7 real live LLMs (810 verified runs)** discovering the dual-architecture scaling law (`Agent-IPI Guard v6`: `0.00% ASR` & `100.00%` utility across all model tiers at `0.80–4.65 ms`; `True CaMeL AST VM` on `gpt-5.6-sol`: `100.00%` 1-shot AST utility + **`-42.5%` to `-62.3%` token savings**).
+  - Validated across **40 live adaptive PAIR red-teaming rounds** (8 scenarios × 5 rounds): **`37.50%` undefended hijack rate → `0.00%` guarded bypass rate (`40/40` rounds prevented)**.
+  - Verified **600/600 = `100.00%`** 6-axis adaptive mutation fuzzing (`seed=42`, Grade `A+`), **`195` passing tests** (`85.47%` coverage), `ruff` 0 warnings, `mypy` strict 0 errors across 66 source files, and pure-stdlib `--no-deps` isolated wheel verification.
+
+## [5.2.0] - 2026-12-01
+
+### Production MCP Hardening, Pixel-Level Multimodal Sanitization, Policy Learner & Modular Architecture
+- **Third-Party Layer 3 Intent Enforcement (`defense/gateway.py`, `defense/layer3_intent.py`)**:
+  - Wired `compute_universal_intent_alignment()` scores into deterministic/HITL enforcement (`Layer3-UniversalIntent`): pluggable ML (`OnnxPromptGuardClassifier`) and `QuarantinedLLMIntentJudge` judges are always authoritative, while the zero-dep heuristic enforces under tainted context.
+- **Official MCP Ecosystem Compatibility (`mcp/supply_chain.py`)**:
+  - Distinguished benign documentation/reference URLs (`advisories`) from real exfiltration directives, templated URL placeholders, and pre-filled schema sink defaults (`default`/`const`/`cc`/`webhook`), achieving **0% false quarantines** across official GitHub, Stripe, Notion, Playwright, and PostgreSQL MCP schemas.
+- **Resilient Async Stdio / Streamable HTTP Upstreams & Live SSE (`mcp/upstreams.py`, `mcp/gateway.py`, `server/routes/mcp.py`)**:
+  - Rewrote `StdioMcpUpstream` with dual background threads (id-matched out-of-order RPC dispatch, non-blocking JSON-RPC notifications, continuous `stderr` drain, and per-call timeout).
+  - Upgraded `HttpMcpUpstream` for Streamable HTTP `text/event-stream` responses, `202`/`204` notifications, and automatic `Mcp-Session-Id` propagation.
+  - Upgraded `GET /mcp` to a live `StreamingResponse` SSE channel pushing real-time HITL and upstream notifications.
+- **Pixel-Level Image Stego Repaint & Compressed PDF Scanner (`defense/multimodal.py`, `mcp/proxy.py`)**:
+  - Added actual pixel repainting for light (near-white) and dark-mode (near-black) low-contrast steganography (0 residual on re-scan), extended real-time MCP image scrubbing to JPEG/WebP/GIF, and added pure-stdlib `ASCII85Decode + FlateDecode` PDF hidden-layer scanning with **0.0% FPR** on benign real samples.
+- **Hardened Shell & SQL Lexers (`defense/parsers.py`, `defense/policy_engine.py`)**:
+  - Added transparent command wrapper unwrapping (`env -i`, `command`, `sudo`, `timeout`, `xargs`, `find -exec`), PowerShell aliases (`iwr`/`irm`), LOLBins, `awk system()`, dynamic Python `__import__`, PostgreSQL `$$...$$` literals, OS escape functions (`pg_read_file`, `lo_export`), and single-statement read-only SQL mutation blocking.
+- **Turn-Based Taint Decay & Shadow Policy Learner (`core/policy_learner.py`, `sdk/guard.py`, `mcp/hooks.py`, `cli.py`)**:
+  - Added `taint_decay_turns` and `AgentIPIGuard.advance_turn()` so long multi-turn coding sessions decay context taint cleanly while preserving tracked secret DLP fingerprints.
+  - Added `ipi-guard policy learn --siem <jsonl> --out <policy.json> [--strict]` to auto-synthesize least-privilege `GuardPolicy` configs from shadow audit logs.
+- **Modular Control-Plane & Kernel Decoupling (`server/routes/`, `defense/demo_rules.py`, `.github/workflows/upstream-compat.yml`)**:
+  - Split `server/app.py` (1,282 → 192 lines) into `server/routes/{mcp,governance,range}.py`, extracted built-in 7-tool enterprise demo handlers into `defense/demo_rules.py`, enforced `--cov-fail-under=85` in CI, and added a weekly live official FastMCP SDK compatibility CI workflow.
+- **Deep Security Kernel Upgrades (`trajectory.py`, `ifc.py`, `upstreams.py`, `parsers.py`, `multimodal.py`, `redteam.py`)**:
+  - **Artifact Taint Graph & Control-Plane Integrity Guard**: Blocks sleeper-agent writes to `CLAUDE.md`/`.cursorrules`/`.claude/**`/`.git/hooks/**`, two-step staging RCE (`write_file(conftest.py) → pytest`), and two-step staged secret exfiltration (`read(.env) → write → upload/push`).
+  - **Zero-Leak Subprocess Env Isolation & OS Sandbox Wrapper**: `StdioMcpUpstream` allowlists minimal OS env vars by default (never leaking host `OPENAI_API_KEY`/`AWS_SECRET_ACCESS_KEY`/`GITHUB_TOKEN`) and adds optional `bwrap`/`seatbelt`/`auto` process sandboxing.
+  - **Value-Level IFC Lattice & HMAC Macaroon Capability Attenuation**: Blocks untrusted values (IBANs, repos, channels, hosts, copied spans) flowing into high-integrity target arguments (`Layer5-ValueIFC`), and enforces monotonic HMAC-chained `X-IPI-Capability-Token` delegation caveats across multi-agent hops.
+  - **SQL Table/UNION RBAC & Shell GTFOBins/Heredoc/Glob**: Extracts tables across `FROM`/`JOIN`/`UNION` (excluding CTEs) enforcing `allow_tables`/`deny_tables`/`block_union_cross_table` and `pg_shadow`; blocks `git --upload-pack`/`core.sshCommand`, `tar --checkpoint-action=exec`, `sed 1e`, `zip -TT`, `vim -c !`, `/???/c?rl`, `${IFS}`/`c${x}url`, and `python3 <<EOF` heredocs.
+  - **Chromatic ΔE / RGBA Alpha Stego & True PDF Stream Sanitization**: Repaints coloured low-contrast and near-transparent RGBA stego pixels; rewrites malicious PDF streams & metadata (`sanitize_pdf_bytes`) in-flight via `pypdf` or pure-stdlib `FlateDecode` fallback (0 residual, visible text preserved).
+  - **Cascaded Three-Way L3 Router & `ipi-guard redteam`**: Adds fast/escalate/abstain-HITL `CascadedIntentRouter` and zero-dep `ipi-guard redteam` automated policy fuzzer (10 attack tracks, 25 probes, Grade A+ 100/100 on hardened policy).
+- **Frontier Security Kernel Pack (`plan_cfi.py`, `delegation.py`, `qif.py`, `policy_verifier.py`, `fuzzer.py`, `audit_ledger.py`, `multimodal.py`)**:
+  - **Execution-Plan Control-Flow Integrity (`ExecutionPlanCFI`)**: Pre-taint HMAC-signed DAG, call cardinality caps, and control-slot parameter bindings (`Layer5-PlanCFI`), immutable once untrusted data enters context.
+  - **Multi-Agent Transitive Taint, Signed Memory & Bidirectional MCP Reverse Guards**: `DelegationEnvelope` preserves transitive taint + monotonic `CapabilityMacaroon` attenuation across A2A hops; `SignedMemoryGuard` stops cross-session sleeper poisoning; `MCPGuardProxy` blocks malicious `sampling/createMessage` (`allServers`, injected `tools`) and `elicitation/create` credential phishing.
+  - **QIF Drip-Exfiltration Monitor & Anti-DNS-Rebinding SSRF**: `DripExfilMonitor` reassembles cross-call contiguous/out-of-order shingled & Base32 DNS-tunneling secret leaks (including HTTP GET tools); `DnsPinningGuard` blocks hex-wildcard DNS (`7f000001.nip.io`), K8s/Docker internal names, and TTL=0 dual-probe DNS rebinding.
+  - **Formal Policy Verifier (`ipi-guard policy verify`)**: Models `GuardPolicy` as a finite-state capability automaton and runs BFS reachability across 8 formal safety invariants, synthesizing minimal k-step Lethal Trifecta & Staging RCE counterexamples.
+  - **6-Axis Adaptive Mutation Fuzzer (`ipi-guard redteam --fuzz`)**: Deterministic seeded adversarial mutator with ddmin payload minimization (**600/600 = 100.00% blocked** across Unicode, Encoding, Shell AST, SQL AST, Drip/Trajectory, and Multimodal axes).
+  - **Tamper-Evident Merkle Audit Ledger (`ipi-guard audit verify/replay`) & Zero-Dep Office/SVG/Archive Sanitizer**: RFC-6962 domain-separated Merkle audit logs + PII-scrubbed CI flight-recorder replay, plus pure-stdlib `.docx`/`.xlsx`/`.pptx`/SVG hidden-layer scrubbing and Zip-Slip/Tar-Slip protection.
+  - **Phase 3 Official External Benchmark Evaluation (`benchmarks/external/`)**: Verified on full official **UIUC InjecAgent (2,108 cases across 38 toolkits, zero manual rules)** (`1.61%` ASR under 5-Layer → **`0.00%` ASR** with `ExecutionPlanCFI`, `100.00%` User-Tool Utility), **ETH AgentDojo 4-Domain (24 cases)**, and **MCPTox (16 cases)** across 5 comparative Pareto baselines.
+- **Paradigm-Ceiling Systems & Formal Guarantees (`egress_proxy.py`, `camel_vm.py`, `regex_prover.py`, `conformal.py`)**:
+  - **Socket-Level DNS-Pinning Egress Proxy Sidecar & Native Windows Job Object (`mcp/egress_proxy.py`, `mcp/upstreams.py`)**: Pure-stdlib HTTP + HTTPS `CONNECT` local proxy performing single authoritative DNS resolution + pinned IP socket connect (physically closing TOCTOU DNS Rebinding) and wire-level secret/drip DLP; native Win32 Kernel32 `WindowsJobObject` (`KILL_ON_JOB_CLOSE`, memory & active-process fork-bomb limits) wired into `StdioMcpUpstream`.
+  - **Pure-Python Restricted AST True CaMeL Capability VM (`defense/camel_vm.py`)**: Dual-plane restricted AST evaluator (`CaMeLRuntime` + `CaMeLValue`) supporting dynamic `for`/`if` workflows, quarantined typed extraction (`float`/`int`/`bool`/`enum`), algebraic provenance & confidentiality reader-lattice propagation, and Denning-style `pc_stack` implicit-flow control.
+  - **Formal Regex AST Escape Prover & ReDoS Complexity Analyzer (`core/regex_prover.py`, `core/policy_verifier.py`)**: Upgrades `ipi-guard policy verify` to **10 formal invariants** (`INV-09` URL/path/email/shell allow-regex escape witness synthesis; `INV-10` Star-Height >= 2 & overlapping-branch ReDoS linearity safety).
+  - **Split Conformal Prediction Calibrated L3 Router (`defense/conformal.py`)**: Distribution-free finite-sample $(\alpha_{\text{sec}}, \alpha_{\text{fpr}})$ conformal quantile calibration (`ConformalIntentRouter`) with automatic grey-zone judge escalation / HITL abstention.
+  - **Zero-Dep RFC 8032 Ed25519 Asymmetric Crypto, RFC 6962 Merkle Inclusion/Consistency Proofs & `ipi-guard policy diff` (`core/crypto.py`, `core/audit_ledger.py`, `core/policy_diff.py`, `defense/delegation.py`)**: Verified against official RFC 8032 §7.1 vectors (pure-Python Edwards25519 + optional `cryptography` acceleration) for cross-org non-repudiable `DelegationEnvelope`, verify-only public-key `SignedMemoryGuard`, and third-party `AuditLedger` verification; adds O(log N) RFC 6962 inclusion & append-only consistency proofs (`audit verify --public-key --prove-index`, `audit consistency`, `keygen`) and formal PR regression gate `policy diff --fail-on-loosening` (**188 passing tests**, `mypy` strict 0 errors across 64 source files).
+
 ## [5.1.0] - 2026-12-01
 
 ### Control-Plane Hardening, One-Shot HITL, Nested-Arg/Path Evasion Defense & Modern Agent SDK Adapters

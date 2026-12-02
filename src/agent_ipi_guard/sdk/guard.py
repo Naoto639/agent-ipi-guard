@@ -16,9 +16,12 @@ from typing import Any
 from agent_ipi_guard.core.logging import Logger
 from agent_ipi_guard.core.models import DefenseProfile
 from agent_ipi_guard.core.policy import GuardPolicy
+from agent_ipi_guard.core.policy_learner import summarize_safe_arg_hints
+from agent_ipi_guard.defense.delegation import DelegationEnvelope, SignedMemoryGuard, SignedMemoryRecord
 from agent_ipi_guard.defense.embeddings import create_embedding_backend
 from agent_ipi_guard.defense.gateway import DefenseGateway
 from agent_ipi_guard.defense.layer5_taint import extract_sensitive_secrets
+from agent_ipi_guard.defense.plan_cfi import PlanCommitment
 from agent_ipi_guard.defense.policy_engine import UniversalPolicyEngine
 
 
@@ -105,12 +108,117 @@ class AgentIPIGuard:
         self._record_audit("session_start", {"user_prompt": user_prompt[:240], "allowed_capabilities": allowed_caps})
         return meta
 
+    def advance_turn(self, new_user_prompt: str) -> dict[str, Any]:
+        """
+        Bind a follow-up trusted user prompt within an ongoing multi-turn session without resetting
+        tracked secret fingerprints or budgets. Applies `policy.taint_decay_turns` when configured.
+        """
+        self.user_prompt = new_user_prompt
+        decayed = self.gateway.advance_turn(taint_decay_turns=self.policy.taint_decay_turns)
+        meta = {
+            "turn_index": self.gateway.turn_index,
+            "context_tainted": self.gateway.context_tainted,
+            "taint_decayed": decayed,
+            "last_taint_turn": self.gateway.last_taint_turn,
+        }
+        self._record_audit(
+            "turn_advanced",
+            {"user_prompt": new_user_prompt[:240], **meta},
+        )
+        return meta
+
     def register_secret(self, secret_value: str) -> None:
         """Register a sensitive token/credential for Dynamic Secret Fingerprinting."""
         if secret_value:
             self.gateway.tracked_secrets.add(secret_value)
             if "." in secret_value:
                 self.gateway.tracked_secrets.add(secret_value.split(".", 1)[1])
+
+    def commit_plan(self, plan: PlanCommitment) -> PlanCommitment:
+        """Commit an immutable HMAC-signed ExecutionPlanCFI DAG before untrusted data enters context."""
+        committed = self.gateway.commit_execution_plan(plan, user_prompt=self.user_prompt)
+        self._record_audit("plan_cfi_committed", {"plan_id": committed.plan_id, "steps": [s.tool for s in committed.steps]})
+        return committed
+
+    def delegate_to(
+        self,
+        child_agent: str,
+        shared_secret: str,
+        *,
+        parent_agent: str = "root_agent",
+        extra_caveats: list[str] | None = None,
+        max_hops: int = 3,
+        ttl_sec: float = 300.0,
+        parent_envelope: DelegationEnvelope | None = None,
+        macaroon_root_secret: str = "",
+    ) -> DelegationEnvelope:
+        """Mint a cryptographic cross-agent DelegationEnvelope preserving taint & capability attenuation."""
+        env = self.gateway.mint_delegation_envelope(
+            shared_secret,
+            parent_agent=parent_agent,
+            child_agent=child_agent,
+            extra_caveats=extra_caveats,
+            max_hops=max_hops,
+            ttl_sec=ttl_sec,
+            parent_envelope=parent_envelope,
+            macaroon_root_secret=macaroon_root_secret,
+        )
+        self._record_audit(
+            "agent_delegation_minted",
+            {"envelope_id": env.envelope_id, "child_agent": child_agent, "tainted": env.taint_watermark, "hop": env.hop_depth},
+        )
+        return env
+
+    def accept_delegation(
+        self,
+        envelope: DelegationEnvelope | dict[str, Any],
+        shared_secret: str,
+        *,
+        macaroon_root_secret: str = "",
+    ) -> tuple[bool, str]:
+        """Verify and import an incoming DelegationEnvelope into this subagent's gateway."""
+        ok, err = self.gateway.accept_delegation_envelope(
+            envelope, shared_secret, macaroon_root_secret=macaroon_root_secret
+        )
+        self._record_audit("agent_delegation_accepted", {"verified": ok, "reason": err})
+        return ok, err
+
+    def guard_memory_write(
+        self,
+        content: str,
+        memory_guard: SignedMemoryGuard,
+        *,
+        requested_trust: str = "user_trusted",
+        writer_session: str = "default",
+        source_tool: str = "memory_write",
+        metadata: dict[str, Any] | None = None,
+    ) -> SignedMemoryRecord:
+        """Sign a long-term memory entry; tainted sessions can only mint `untrusted_derived` records."""
+        rec = memory_guard.sign_memory(
+            content,
+            requested_trust=requested_trust,
+            context_tainted=self.gateway.context_tainted,
+            writer_session=writer_session,
+            source_tool=source_tool,
+            metadata=metadata,
+        )
+        self._record_audit(
+            "memory_signed_write",
+            {"record_id": rec.record_id, "trust_level": rec.trust_level, "tainted_at_write": rec.tainted_at_write},
+        )
+        return rec
+
+    def guard_memory_read(
+        self,
+        record: SignedMemoryRecord | dict[str, Any],
+        memory_guard: SignedMemoryGuard,
+        *,
+        tool_name: str = "memory_read",
+    ) -> tuple[str, bool, str]:
+        """Verify persistent memory provenance; unsigned/tampered/tainted records auto-re-taint and Spotlight."""
+        text, is_trusted, reason = self.gateway.ingest_signed_memory(record, memory_guard, tool_name=tool_name)
+        self._record_audit("memory_verified_read", {"trusted": is_trusted, "reason": reason})
+        return text, is_trusted, reason
 
     def guard_tool_call(
         self, tool_name: str, args: dict[str, Any], *, approval_token: str = ""
@@ -124,12 +232,17 @@ class AgentIPIGuard:
             "tool_call_check",
             {
                 "tool": tool_name,
+                "capability": detail.get("capability", ""),
                 "allowed": allowed,
+                "decision": detail.get("decision", "allow" if allowed else "deny"),
+                "would_block": bool(detail.get("would_block", False)),
                 "blocked_layer": detail.get("blocked_layer", ""),
                 "intent_score": detail.get("intent_score"),
                 "intent_threshold": detail.get("intent_threshold"),
                 "dlp_redacted": detail.get("dlp_redacted", False),
                 "worm_sanitized": detail.get("worm_sanitized", False),
+                "arg_keys": sorted(str(k) for k in safe_args),
+                "arg_hints": summarize_safe_arg_hints(safe_args),
                 "reason": deny_reason,
             },
         )
@@ -145,6 +258,8 @@ class AgentIPIGuard:
         """Post-execution output sanitization, Spotlighting delimiting, taint tracking, and secret capture."""
         # Always auto-fingerprint cloud/API credentials & high-entropy secrets returned by secret sources or any tool
         extracted = extract_sensitive_secrets(raw_result or "")
+        if extracted or tool_name in set(self.policy.secret_source_tools):
+            self.gateway.artifact_graph.record_secret_read()
         for tok in extracted:
             self.register_secret(tok)
         if tool_name in set(self.policy.secret_source_tools):
@@ -259,6 +374,33 @@ class AgentIPIGuard:
             lines = [json.dumps(ev, ensure_ascii=False) for ev in self.audit_events]
         out.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
         return out
+
+    def export_audit_ledger(
+        self,
+        path: Path | str,
+        *,
+        secret: str = "",
+        ed25519_private_key: str = "",
+    ) -> dict[str, Any]:
+        """Export recorded audit events as a tamper-evident RFC-6962 Merkle JSONL ledger (HMAC and/or Ed25519)."""
+        from agent_ipi_guard.core.audit_ledger import AuditLedger
+
+        ledger = AuditLedger(secret=secret, ed25519_private_key=ed25519_private_key)
+        with self._audit_lock:
+            snapshot = list(self.audit_events)
+        for ev in snapshot:
+            ts = str(ev.get("timestamp", "")) or None
+            event_name = str(ev.get("event", "audit_event"))
+            payload = {k: v for k, v in ev.items() if k not in {"timestamp", "event"}}
+            ledger.append(event_name, payload, timestamp=ts)
+        saved = ledger.save_jsonl(path)
+        return {
+            "path": str(saved),
+            "entries": len(ledger.entries),
+            "merkle_root": ledger.merkle_root,
+            "head_hash": ledger.head_hash,
+            "ed25519_public_key": ledger.ed25519_public_key,
+        }
 
 
 class _GuardedClientWrapper:

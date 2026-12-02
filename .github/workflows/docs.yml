@@ -34,6 +34,8 @@ jobs:
           cp README.md docs/index.md
           cp benchmarks/results/SUMMARY.md docs/benchmarks_summary.md
           cp benchmarks/results/EXTERNAL_BENCHMARKS.md docs/external_benchmarks.md
+          cp benchmarks/results/LIVE_MULTI_MODEL_BENCHMARK.md docs/LIVE_MULTI_MODEL_BENCHMARK.md
+          cp benchmarks/results/LIVE_PAIR_REDTEAM.md docs/LIVE_PAIR_REDTEAM.md
           mkdocs build --strict
       - uses: actions/upload-pages-artifact@v3
         with:

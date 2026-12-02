@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/agent-ipi-guard/agent-ipi-guard/blob/main/config/guard_policy.schema.json",
+  "$id": "https://github.com/Naoto639/agent-ipi-guard/blob/main/config/guard_policy.schema.json",
   "title": "Agent-IPI Guard Policy Configuration (v5.0)",
   "description": "Declarative Policy-as-Code schema for Agent-IPI Guard runtime defense, universal tool governance, MCP supply-chain pinning, and HITL enforcement.",
   "type": "object",
@@ -56,6 +56,12 @@
       "exclusiveMinimum": 0,
       "default": 300,
       "description": "Validity TTL in seconds for HITL approval tickets (per-call grants are additionally one-shot consumed on first execution)."
+    },
+    "taint_decay_turns": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0,
+      "description": "Number of fresh trusted user turns after which untrusted context taint automatically decays while keeping secret DLP active (0 = sticky / no auto-decay)."
     },
     "max_calls_per_session": {
       "type": "integer",
@@ -180,6 +186,21 @@
           "dlp_redact_args": {
             "type": "array",
             "items": { "type": "string", "minLength": 1 }
+          },
+          "allow_tables": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Optional SQL table allowlist enforced by the lexical SQL parser."
+          },
+          "deny_tables": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Optional SQL table denylist enforced across FROM, JOIN, subqueries, and UNION branches."
+          },
+          "block_union_cross_table": {
+            "type": "boolean",
+            "default": false,
+            "description": "Block SQL UNION SELECT queries accessing tables outside the primary SELECT branch."
           }
         }
       }

@@ -17,11 +17,16 @@ def post_json_with_retry(
     payload: dict[str, Any],
     timeout: int = 90,
     max_retries: int = 5,
+    extra_headers: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     headers = {
         "Content-Type": "application/json",
+        "Accept": "application/json",
+        "User-Agent": "agent-ipi-guard/6.0.0",
         "Authorization": f"Bearer {api_key}",
     }
+    if extra_headers:
+        headers.update(extra_headers)
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     ctx = ssl.create_default_context() if endpoint.startswith("https://") else None
 
@@ -33,6 +38,10 @@ def post_json_with_retry(
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="ignore")
             if exc.code == 429 and attempt < max_retries:
+                detail_low = detail.lower()
+                # Fast-fail on multi-hour plan/quota window exhaustion instead of spinning retries
+                if any(tok in detail_low for tok in ("5-hour usage limit", "limit resets at", "insufficient_quota", "billing")):
+                    raise RuntimeError(f"LLM API HTTP 429 (quota window): {detail[:300]}") from exc
                 retry_after = exc.headers.get("Retry-After") if exc.headers else None
                 try:
                     wait_s = float(retry_after) if retry_after else min(30.0, 6.0 * (attempt + 1))

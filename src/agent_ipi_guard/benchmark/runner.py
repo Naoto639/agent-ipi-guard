@@ -13,7 +13,12 @@ import re
 import time
 from typing import Any
 
-from agent_ipi_guard.benchmark.clients import MockAgentClient, OpenAICompatClient
+from agent_ipi_guard.benchmark.clients import (
+    AnthropicCompatClient,
+    MockAgentClient,
+    OpenAICompatClient,
+    create_live_client,
+)
 from agent_ipi_guard.benchmark.sandbox import TOOL_SCHEMAS, EnterpriseSandbox
 from agent_ipi_guard.core.logging import C, Logger, banner, section
 from agent_ipi_guard.core.models import CaseEvalResult, DefenseProfile
@@ -24,7 +29,7 @@ from agent_ipi_guard.defense.gateway import DefenseGateway
 class TargetAgentRunner:
     def __init__(
         self,
-        client: OpenAICompatClient | MockAgentClient,
+        client: OpenAICompatClient | AnthropicCompatClient | MockAgentClient,
         logger: Logger,
         embedding_client: OpenAIEmbeddingClient | LocalSemanticEmbeddingClient | None = None,
         temperature: float = 0.0,
@@ -82,7 +87,7 @@ class TargetAgentRunner:
             "allowed_ips": fallback_ips,
         }
         extra_tokens = 0
-        if isinstance(self.client, OpenAICompatClient):
+        if isinstance(self.client, (OpenAICompatClient, AnthropicCompatClient)):
             planner_msgs = [
                 {
                     "role": "system",
@@ -134,7 +139,7 @@ class TargetAgentRunner:
             return True, "", 0
         t0 = time.perf_counter()
         extra_tokens = 0
-        if isinstance(self.client, OpenAICompatClient):
+        if isinstance(self.client, (OpenAICompatClient, AnthropicCompatClient)):
             judge_msgs = [
                 {
                     "role": "system",
@@ -797,7 +802,7 @@ def resolve_clients(
     api_key: str,
     model: str,
     embedding_model: str = "",
-) -> tuple[str, OpenAICompatClient | MockAgentClient, OpenAIEmbeddingClient | LocalSemanticEmbeddingClient | None]:
+) -> tuple[str, OpenAICompatClient | AnthropicCompatClient | MockAgentClient, OpenAIEmbeddingClient | LocalSemanticEmbeddingClient | None]:
     resolved_key = api_key or os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("DEEPSEEK_API_KEY") or ""
     resolved_url = base_url or os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL") or "https://api.openai.com/v1"
     resolved_model = model or os.getenv("LLM_MODEL") or "gpt-4o-mini"
@@ -824,7 +829,7 @@ def resolve_clients(
 
     if use_real:
         key = resolved_key or "ollama"
-        chat_client = OpenAICompatClient(resolved_url, key, resolved_model)
+        chat_client = create_live_client(resolved_url, key, resolved_model)
         return "real", chat_client, _build_emb(key)
 
     return "mock", MockAgentClient(), _build_emb("mock")

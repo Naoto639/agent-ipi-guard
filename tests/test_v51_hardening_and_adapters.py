@@ -497,7 +497,7 @@ def test_multiserver_resources_prompts_store_ttl_and_cli_subcommands(
             return {"jsonrpc": "2.0", "id": rid, "result": {"ok": True}}
 
     multi = MultiServerMcpUpstream({"s1": _StubUpstream("s1"), "s2": _StubUpstream("s2")})
-    assert multi.send({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["version"] == "5.0.0"
+    assert multi.send({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["version"] == "6.0.0"
     tl = multi.send({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
     assert {t["name"] for t in tl} == {"s1__ping", "s2__ping"}
     assert "pong:s2" in multi.send({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "s2__ping", "arguments": {}}})["result"]["content"][0]["text"]

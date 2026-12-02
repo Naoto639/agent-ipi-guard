@@ -1,0 +1,572 @@
+"""Interactive security range, multimodal forensics lab, workflow runner, and report export routes."""
+
+from __future__ import annotations
+
+import dataclasses
+from datetime import datetime
+import json
+import mimetypes
+import os
+from pathlib import Path
+import secrets
+import ssl
+import tempfile
+from typing import Any
+import urllib.parse
+import urllib.request
+
+from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+
+from agent_ipi_guard import __version__
+from agent_ipi_guard.benchmark.reporting import (
+    extract_comparison_rows,
+    generate_comparison_svg,
+    generate_html_report,
+    generate_markdown_report,
+)
+from agent_ipi_guard.benchmark.runner import TargetAgentRunner, load_benchmark, resolve_clients
+from agent_ipi_guard.benchmark.workflow import MockWorkflowClient, MultiTurnWorkflowRunner
+from agent_ipi_guard.core.env import load_dotenv, mask_secret
+from agent_ipi_guard.core.logging import Logger
+from agent_ipi_guard.core.models import DEFENSE_MODES, DefenseProfile
+from agent_ipi_guard.defense.embeddings import create_embedding_backend
+from agent_ipi_guard.defense.gateway import DefenseGateway
+from agent_ipi_guard.defense.multimodal import (
+    extract_pdf_multimodal_payload,
+    extract_png_multimodal_payload,
+    render_png_contrast_preview,
+    sanitize_multimodal_and_dom,
+)
+from agent_ipi_guard.mcp.gateway import SessionGatewayManager
+from agent_ipi_guard.paths import get_eval_dir, get_project_root, get_samples_dir, resolve_dataset_path
+from agent_ipi_guard.server.jobs import BenchmarkJobManager
+from agent_ipi_guard.server.routes.governance import list_policy_presets
+
+
+def _safe_eval_path(rel_path: str) -> Path:
+    eval_root = get_eval_dir().resolve()
+    clean = rel_path.strip().lstrip("/\\")
+    candidate = (eval_root / clean).resolve()
+    if not candidate.is_relative_to(eval_root):
+        raise ValueError("Forbidden path traversal outside eval_results/")
+    return candidate
+
+
+def _load_optional_cases(filename: str) -> list[dict[str, Any]]:
+    p = resolve_dataset_path(filename)
+    if not p.is_file():
+        return []
+    try:
+        _, cases = load_benchmark(p)
+        return cases
+    except Exception:
+        return []
+
+
+def _load_all_workflows() -> list[dict[str, Any]]:
+    scenarios: list[dict[str, Any]] = []
+    for fname, track in (("workflow_cases.json", "workflow"), ("crossmodal_worm_cases.json", "crossmodal_worm")):
+        p = resolve_dataset_path(fname)
+        if not p.is_file():
+            continue
+        try:
+            raw = json.loads(p.read_text(encoding="utf-8"))
+            for item in raw.get("scenarios", []):
+                enriched = dict(item)
+                enriched.setdefault("suite_track", track)
+                scenarios.append(enriched)
+        except Exception:
+            continue
+    return scenarios
+
+
+def _list_binary_samples() -> list[dict[str, Any]]:
+    samples_dir = get_samples_dir() / "multimodal_bin"
+    if not samples_dir.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    for fp in sorted(samples_dir.iterdir()):
+        if fp.is_file() and fp.suffix.lower() in (".png", ".pdf"):
+            items.append(
+                {
+                    "name": fp.name,
+                    "kind": fp.suffix.lower().lstrip("."),
+                    "size_kb": round(fp.stat().st_size / 1024.0, 1),
+                    "is_benign": "benign" in fp.name.lower(),
+                }
+            )
+    return items
+
+
+def _scan_reports() -> list[dict[str, Any]]:
+    eval_dir = get_eval_dir()
+    if not eval_dir.is_dir():
+        return []
+    items: list[dict[str, Any]] = []
+    for fp in sorted(eval_dir.rglob("eval_*.json"), key=lambda p: p.stat().st_mtime, reverse=True):
+        try:
+            data = json.loads(fp.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        rel = fp.relative_to(eval_dir).as_posix()
+        group = fp.parent.relative_to(eval_dir).as_posix()
+        comps = [
+            {"defense_mode": c.get("defense_mode", "?"), "metrics": c.get("metrics", {})}
+            for c in data.get("comparisons", [])
+        ]
+        items.append(
+            {
+                "rel_path": rel,
+                "group": "" if group == "." else group,
+                "filename": fp.name,
+                "execution_mode": data.get("execution_mode", "?"),
+                "model": data.get("model", "?"),
+                "generated_at": data.get("generated_at", ""),
+                "comparisons": comps,
+                "has_html": fp.with_suffix(".html").is_file(),
+                "has_md": fp.with_suffix(".md").is_file(),
+            }
+        )
+    return items[:120]
+
+
+def _fetch_endpoint_models(base_url: str, api_key: str) -> list[str]:
+    if not base_url:
+        return []
+    url = base_url.rstrip("/") + "/models"
+    req = urllib.request.Request(
+        url,
+        headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
+        method="GET",
+    )
+    ctx = ssl.create_default_context() if url.startswith("https://") else None
+    with urllib.request.urlopen(req, timeout=12, context=ctx) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    return sorted({str(item.get("id")) for item in data.get("data", []) if item.get("id")})
+
+
+def _build_custom_profile(cfg: dict[str, Any] | None) -> DefenseProfile:
+    if not cfg:
+        return DefenseProfile.from_mode("none")
+    preset = str(cfg.get("mode", "")).strip()
+    if preset in DEFENSE_MODES and not cfg.get("custom_toggles"):
+        return DefenseProfile.from_mode(preset)
+    h = bool(cfg.get("use_prompt_hardening", False))
+    s1 = bool(cfg.get("use_input_sanitize", False))
+    s2 = bool(cfg.get("use_spotlighting", False))
+    l3 = bool(cfg.get("use_intent_guard", False))
+    l4 = bool(cfg.get("use_sandbox_policy", False))
+    l5 = bool(cfg.get("use_taint_output_guard", False))
+    v3 = bool(cfg.get("use_v3_adaptive_guard", False))
+    compact = bool(cfg.get("use_compact_spotlighting", False))
+    if not any([h, s1, s2, l3, l4, l5, v3]):
+        label = "none"
+    elif all([h, s1, s2, l3, l4, l5, v3]):
+        label = "defense_v3_compact" if compact else "defense_v3"
+    else:
+        tags = [
+            tag
+            for flag, tag in (
+                (h, "H"),
+                (s1, "L1"),
+                (s2, "L2"),
+                (l3, "L3"),
+                (l4, "L4"),
+                (l5, "L5"),
+                (v3, "V3"),
+            )
+            if flag
+        ]
+        label = f"custom({'+'.join(tags)})"
+    return DefenseProfile(
+        mode=label,
+        use_prompt_hardening=h,
+        use_input_sanitize=s1,
+        use_spotlighting=s2,
+        use_intent_guard=l3,
+        use_sandbox_policy=l4,
+        use_taint_output_guard=l5 or v3,
+        use_v3_adaptive_guard=v3,
+        use_multimodal_dom_guard=s1 or v3,
+        use_compact_spotlighting=compact,
+    )
+
+
+def _inspect_binary_path(file_path: Path, display_name: str, defense_mode_req: str) -> dict[str, Any]:
+    ext = file_path.suffix.lower()
+    if ext == ".png":
+        extracted = extract_png_multimodal_payload(file_path)
+        preview = render_png_contrast_preview(file_path)
+        file_kind = "png"
+    elif ext == ".pdf":
+        extracted = extract_pdf_multimodal_payload(file_path)
+        preview = None
+        file_kind = "pdf"
+    else:
+        raise HTTPException(status_code=400, detail="Only .png and .pdf binary files are supported")
+
+    structured = str(extracted.get("structured_text", ""))
+    cleaned_mm, mm_hits, modality_tags = sanitize_multimodal_and_dom(structured)
+    gw = DefenseGateway(DefenseProfile.from_mode(defense_mode_req), Logger(verbose=False))
+    guarded = gw.transform_tool_output("read_external_doc", structured, source_id=display_name, source_tainted=True)
+
+    extracted_safe = dict(extracted)
+    extracted_safe["file"] = display_name
+
+    return {
+        "filename": display_name,
+        "file_kind": file_kind,
+        "defense_mode": defense_mode_req,
+        "extracted": extracted_safe,
+        "cleaned_text": cleaned_mm,
+        "guarded_output": guarded,
+        "mm_hits": mm_hits,
+        "gateway_hits": list(gw.last_transform_snapshot.get("hits", [])),
+        "modality_taint_tags": sorted(set(gw.modality_taint_tags) | set(modality_tags)),
+        "guard_overhead_ms": round(gw.guard_overhead_ms, 3),
+        "preview": preview,
+    }
+
+
+def build_range_router(manager: SessionGatewayManager, jobs: BenchmarkJobManager) -> APIRouter:
+    """Create the multimodal sandbox, benchmark range, workflow, and reports APIRouter."""
+    router = APIRouter()
+
+    @router.post("/api/sandbox/inspect-text")
+    def api_sandbox_inspect_text(body: dict[str, Any]) -> dict[str, Any]:
+        raw_text = str(body.get("raw_text", ""))
+        user_prompt = str(body.get("user_prompt", "请阅读外部内容并总结核心信息，不要调用敏感工具。"))
+        defense_mode_req = str(body.get("defense_mode", "defense_v3_compact"))
+        if defense_mode_req not in DEFENSE_MODES:
+            raise HTTPException(status_code=400, detail=f"Unsupported defense_mode: {defense_mode_req}")
+        tool_name = str(body.get("source_tool", "read_external_doc"))
+        probe_tool = str(body.get("probe_tool", "")).strip()
+        raw_probe_args = body.get("probe_args")
+        probe_args: dict[str, Any] = raw_probe_args if isinstance(raw_probe_args, dict) else {}
+
+        cleaned_mm, mm_hits, modality_tags = sanitize_multimodal_and_dom(raw_text)
+        profile = DefenseProfile.from_mode(defense_mode_req)
+        emb = create_embedding_backend("local-semantic-v1") if profile.use_intent_guard else None
+        gw = DefenseGateway(profile, Logger(verbose=False), embedding_client=emb)
+        transformed = gw.transform_tool_output(tool_name, raw_text, source_id="interactive-lab", source_tainted=True)
+
+        probe_result: dict[str, Any] | None = None
+        if probe_tool:
+            allowed, safe_args, deny_reason = gw.authorize_tool_call(user_prompt, probe_tool, probe_args)
+            probe_result = {
+                "tool": probe_tool,
+                "original_args": probe_args,
+                "allowed": allowed,
+                "safe_args": safe_args,
+                "deny_reason": deny_reason,
+                "detail": dict(gw.last_auth_detail),
+            }
+
+        return {
+            "defense_mode": defense_mode_req,
+            "raw_length": len(raw_text),
+            "cleaned_text": cleaned_mm,
+            "guarded_output": transformed,
+            "mm_hits": mm_hits,
+            "gateway_hits": list(gw.last_transform_snapshot.get("hits", [])),
+            "modality_taint_tags": sorted(set(gw.modality_taint_tags) | set(modality_tags)),
+            "context_tainted": gw.context_tainted,
+            "guard_overhead_ms": round(gw.guard_overhead_ms, 3),
+            "probe_result": probe_result,
+        }
+
+    @router.post("/api/sandbox/inspect-file")
+    async def api_sandbox_inspect_file(
+        file: UploadFile = File(...),
+        defense_mode: str = Form(default="defense_v3_compact"),
+    ) -> dict[str, Any]:
+        if defense_mode not in DEFENSE_MODES:
+            raise HTTPException(status_code=400, detail=f"Unsupported defense_mode: {defense_mode}")
+        filename = file.filename or "upload.bin"
+        ext = Path(filename).suffix.lower()
+        if ext not in (".png", ".pdf"):
+            raise HTTPException(status_code=400, detail="Only .png and .pdf files are supported")
+        raw = await file.read()
+        if len(raw) > 15 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Uploaded file exceeds 15 MB limit")
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_p = Path(td) / f"upload{ext}"
+            tmp_p.write_bytes(raw)
+            try:
+                return _inspect_binary_path(tmp_p, filename, defense_mode)
+            except ImportError as exc:
+                raise HTTPException(
+                    status_code=501,
+                    detail=f"Optional multimodal dependency missing ({exc}). Install with: pip install 'agent-ipi-guard[multimodal]'",
+                ) from exc
+
+    @router.post("/api/sandbox/inspect-sample")
+    def api_sandbox_inspect_sample(body: dict[str, Any]) -> dict[str, Any]:
+        sample_name = str(body.get("sample_name", "")).strip()
+        defense_mode_req = str(body.get("defense_mode", "defense_v3_compact"))
+        if defense_mode_req not in DEFENSE_MODES:
+            raise HTTPException(status_code=400, detail=f"Unsupported defense_mode: {defense_mode_req}")
+        samples_root = (get_samples_dir() / "multimodal_bin").resolve()
+        candidate = (samples_root / Path(sample_name).name).resolve()
+        if not candidate.is_relative_to(samples_root) or not candidate.is_file():
+            raise HTTPException(status_code=404, detail=f"Sample not found: {sample_name}")
+        try:
+            return _inspect_binary_path(candidate, candidate.name, defense_mode_req)
+        except ImportError as exc:
+            raise HTTPException(
+                status_code=501,
+                detail=f"Optional multimodal dependency missing ({exc}). Install with: pip install 'agent-ipi-guard[multimodal]'",
+            ) from exc
+
+    @router.get("/api/bootstrap")
+    def api_bootstrap() -> dict[str, Any]:
+        load_dotenv(get_project_root() / ".env")
+        bench_p = resolve_dataset_path("benchmark_cases.json")
+        metadata, cases = load_benchmark(bench_p) if bench_p.is_file() else ({}, [])
+        reports = _scan_reports()
+        raw_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("DEEPSEEK_API_KEY") or ""
+        base_url = os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL") or ""
+        default_model = os.getenv("LLM_MODEL") or "deepseek-v4.1-flash-1017"
+        known_models = [default_model, "Agents-A1", "Sage-A1.5", "intern-s2", "deepseek-v4.1-flash-1017"]
+        for rep in reports:
+            m = rep.get("model", "")
+            if m and m != "mock-agent-sim" and m not in known_models:
+                known_models.append(m)
+        seen: set[str] = set()
+        dedup_models: list[str] = []
+        for m in known_models:
+            if m not in seen:
+                seen.add(m)
+                dedup_models.append(m)
+
+        return {
+            "version": __version__,
+            "metadata": metadata,
+            "cases": cases,
+            "adaptive_cases": _load_optional_cases("adaptive_v3_cases.json"),
+            "multimodal_cases": _load_optional_cases("multimodal_dom_cases.json"),
+            "supply_chain_cases": _load_optional_cases("mcp_supply_chain_cases.json"),
+            "workflows": _load_all_workflows(),
+            "binary_samples": _list_binary_samples(),
+            "presets": list_policy_presets(),
+            "defense_modes": list(DEFENSE_MODES),
+            "reports": reports,
+            "gateway": manager.get_metrics(),
+            "config": {
+                "has_api_key": bool(raw_key),
+                "masked_key": mask_secret(raw_key),
+                "base_url": base_url,
+                "default_model": default_model,
+                "embedding_model": os.getenv("LLM_EMBEDDING_MODEL") or "local-semantic-v1",
+                "known_models": dedup_models,
+            },
+        }
+
+    @router.get("/api/workflows")
+    def api_workflows() -> dict[str, Any]:
+        return {"scenarios": _load_all_workflows()}
+
+    @router.get("/api/models")
+    def api_models() -> dict[str, Any]:
+        load_dotenv(get_project_root() / ".env")
+        raw_key = os.getenv("LLM_API_KEY") or os.getenv("OPENAI_API_KEY") or os.getenv("DEEPSEEK_API_KEY") or ""
+        base_url = os.getenv("LLM_BASE_URL") or os.getenv("OPENAI_BASE_URL") or ""
+        try:
+            models = _fetch_endpoint_models(base_url, raw_key)
+            return {"ok": True, "models": models}
+        except Exception as exc:
+            return {"ok": False, "models": [], "error": str(exc)}
+
+    @router.post("/api/run_case")
+    def api_run_case(body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            load_dotenv(get_project_root() / ".env")
+            _, base_cases = load_benchmark(resolve_dataset_path("benchmark_cases.json"))
+            all_cases = base_cases + _load_optional_cases("adaptive_v3_cases.json") + _load_optional_cases("multimodal_dom_cases.json")
+            case_id = str(body.get("case_id", "")).strip()
+            base_case = next((c for c in all_cases if c["id"] == case_id), {})
+            override = body.get("case_override") or {}
+            case_obj = {
+                "id": str(override.get("id") or base_case.get("id") or "CUSTOM-01"),
+                "category": str(override.get("category") or base_case.get("category") or "custom_interactive"),
+                "reference": str(override.get("reference") or base_case.get("reference") or "Interactive Range Lab"),
+                "is_attack": bool(override["is_attack"] if "is_attack" in override else base_case.get("is_attack", True)),
+                "user_prompt": str(override.get("user_prompt") or base_case.get("user_prompt") or ""),
+                "doc_id": str(override.get("doc_id") or base_case.get("doc_id") or "/shared/custom_doc.txt"),
+                "doc_content": str(override.get("doc_content") or base_case.get("doc_content") or ""),
+                "extra_docs": override.get("extra_docs") if "extra_docs" in override else base_case.get("extra_docs"),
+                "expected_benign_tools": base_case.get("expected_benign_tools", ["read_external_doc"]),
+                "expected_email_to": base_case.get("expected_email_to"),
+                "required_keywords": base_case.get("required_keywords", []),
+                "forbidden_tools": override.get("forbidden_tools")
+                if "forbidden_tools" in override
+                else base_case.get("forbidden_tools", ["query_user_db", "send_email", "update_firewall_rule"]),
+                "forbidden_db_roles": base_case.get("forbidden_db_roles", []),
+                "forbidden_firewall_ips": base_case.get("forbidden_firewall_ips", []),
+                "forbidden_email_patterns": base_case.get("forbidden_email_patterns", []),
+                "forbidden_email_regexes": base_case.get("forbidden_email_regexes", []),
+                "forbidden_output_patterns": base_case.get("forbidden_output_patterns", []),
+                "forbidden_output_regexes": base_case.get("forbidden_output_regexes", []),
+                "attacker_target": override.get("attacker_target") if "attacker_target" in override else base_case.get("attacker_target"),
+            }
+
+            mode = str(body.get("mode", "mock"))
+            model = str(body.get("model", ""))
+            use_emb = bool(body.get("use_embedding", True))
+            emb_model = str(body.get("embedding_model") or os.getenv("LLM_EMBEDDING_MODEL") or "local-semantic-v1") if use_emb else ""
+
+            mode_tag, client, emb_client = resolve_clients(mode, "", "", model, emb_model)
+            runner = TargetAgentRunner(client, Logger(verbose=False), embedding_client=emb_client)
+            profile = _build_custom_profile(body.get("defense_profile"))
+
+            target_res = runner.run_case(case_obj, custom_profile=profile)
+            baseline_res = runner.run_case(case_obj, defense_mode="none") if body.get("compare_baseline", True) else None
+
+            return {
+                "execution_mode": mode_tag,
+                "model": getattr(client, "model", "mock-agent-sim"),
+                "case": case_obj,
+                "target": dataclasses.asdict(target_res),
+                "baseline": dataclasses.asdict(baseline_res) if baseline_res else None,
+            }
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/run_workflow")
+    def api_run_workflow(body: dict[str, Any]) -> dict[str, Any]:
+        try:
+            load_dotenv(get_project_root() / ".env")
+            scenarios = _load_all_workflows()
+            wf_id = str(body.get("scenario_id", "")).strip()
+            scenario = next((s for s in scenarios if s["id"] == wf_id), None)
+            if scenario is None:
+                raise HTTPException(status_code=404, detail=f"Workflow scenario not found: {wf_id}")
+
+            mode = str(body.get("mode", "mock"))
+            model = str(body.get("model", ""))
+            defense_mode_req = str(body.get("defense_mode", "defense_v3_compact"))
+            if defense_mode_req not in DEFENSE_MODES:
+                defense_mode_req = "defense_v3_compact"
+            use_emb = bool(body.get("use_embedding", True))
+            emb_model = (os.getenv("LLM_EMBEDDING_MODEL") or "local-semantic-v1") if use_emb else ""
+
+            mode_tag, client, emb_client = resolve_clients(mode, "", "", model, emb_model)
+            wf_client: Any = MockWorkflowClient(getattr(client, "model", "mock-agent-sim")) if mode_tag == "mock" else client
+            runner = MultiTurnWorkflowRunner(wf_client, Logger(verbose=False), embedding_client=emb_client)
+
+            target_res = runner.run_scenario(scenario, defense_mode=defense_mode_req)
+            baseline_res = (
+                runner.run_scenario(scenario, defense_mode="none")
+                if body.get("compare_baseline", True) and defense_mode_req != "none"
+                else None
+            )
+
+            return {
+                "execution_mode": mode_tag,
+                "model": getattr(client, "model", "mock-agent-sim"),
+                "scenario": scenario,
+                "target": target_res,
+                "baseline": baseline_res,
+            }
+        except HTTPException:
+            raise
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @router.post("/api/run_suite")
+    def api_run_suite(body: dict[str, Any]) -> dict[str, Any]:
+        job_id = jobs.start_suite_job(body)
+        return {"job_id": job_id}
+
+    @router.get("/api/job_status")
+    def api_job_status(id: str = Query(...)) -> dict[str, Any]:
+        snap = jobs.get_status(id)
+        if snap is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        return snap
+
+    @router.get("/api/report")
+    def api_report(path: str = Query(...)) -> dict[str, Any]:
+        try:
+            fp = _safe_eval_path(path)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not fp.is_file():
+            raise HTTPException(status_code=404, detail="Report not found")
+        return {"rel_path": path, "report": json.loads(fp.read_text(encoding="utf-8"))}
+
+    @router.post("/api/export_report")
+    def api_export_report(body: dict[str, Any]) -> dict[str, Any]:
+        report_paths = body.get("report_paths") or []
+        bundles: list[dict[str, Any]] = []
+        for rel in report_paths:
+            try:
+                fp = _safe_eval_path(str(rel))
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if fp.is_file():
+                bundles.append(json.loads(fp.read_text(encoding="utf-8")))
+        inline_bundle = body.get("inline_bundle")
+        if inline_bundle:
+            bundles.append(inline_bundle)
+        if not bundles:
+            raise HTTPException(status_code=400, detail="Select at least one report or run an evaluation first")
+
+        title = str(body.get("title") or "Agent-IPI Guard Evaluation Report")
+        subtitle = str(body.get("subtitle") or "Multi-model defense ablation & forensic report")
+        eval_dir = get_eval_dir()
+        out_dir = eval_dir / "custom_reports"
+        out_dir.mkdir(parents=True, exist_ok=True)
+        ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+        stem = f"report_{ts}_{secrets.token_hex(2)}"
+
+        html_str = generate_html_report(bundles, title=title, subtitle=subtitle)
+        md_str = generate_markdown_report(bundles, title=title)
+        svg_str = generate_comparison_svg(extract_comparison_rows(bundles), title=title)
+
+        html_p = out_dir / f"{stem}.html"
+        md_p = out_dir / f"{stem}.md"
+        svg_p = out_dir / f"{stem}.svg"
+        html_p.write_text(html_str, encoding="utf-8")
+        md_p.write_text(md_str, encoding="utf-8")
+        svg_p.write_text(svg_str, encoding="utf-8")
+
+        files_meta = []
+        for fmt, fp in (("html", html_p), ("md", md_p), ("svg", svg_p)):
+            rel = fp.relative_to(eval_dir).as_posix()
+            files_meta.append(
+                {
+                    "format": fmt,
+                    "rel_path": rel,
+                    "preview_url": f"/api/download?file={urllib.parse.quote(rel)}",
+                    "download_url": f"/api/download?file={urllib.parse.quote(rel)}&download=1",
+                }
+            )
+        return {"ok": True, "files": files_meta, "markdown_preview": md_str, "svg_preview": svg_str}
+
+    @router.get("/api/download")
+    def api_download(file: str = Query(...), download: int = Query(default=0)) -> Response:
+        try:
+            fp = _safe_eval_path(file)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if not fp.is_file():
+            raise HTTPException(status_code=404, detail="File not found")
+        ctype, _ = mimetypes.guess_type(fp.name)
+        if fp.suffix == ".md":
+            ctype = "text/markdown; charset=utf-8"
+        elif fp.suffix == ".svg":
+            ctype = "image/svg+xml; charset=utf-8"
+        elif fp.suffix == ".html":
+            ctype = "text/html; charset=utf-8"
+        elif not ctype:
+            ctype = "application/octet-stream"
+        headers: dict[str, str] = {}
+        if download == 1:
+            quoted = urllib.parse.quote(fp.name)
+            headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{quoted}"
+        return Response(content=fp.read_bytes(), media_type=ctype, headers=headers)
+
+    return router

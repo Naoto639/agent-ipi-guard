@@ -8,6 +8,7 @@ import dataclasses
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import queue
 import socket
 import threading
 import time
@@ -15,6 +16,7 @@ from typing import Any
 
 from agent_ipi_guard.core.policy import GuardPolicy
 from agent_ipi_guard.core.telemetry import OtelGuardTracer, render_prometheus_metrics
+from agent_ipi_guard.defense.ifc import CapabilityMacaroon
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
 from agent_ipi_guard.mcp.store import (
     ApprovalRequest,
@@ -79,11 +81,14 @@ class SessionGatewayManager:
         self._siem_lock = threading.Lock()
         self._sessions: OrderedDict[str, _SessionSlot] = OrderedDict()
         self._recent_events: deque[dict[str, Any]] = deque(maxlen=event_buffer_size)
+        self._sse_subscribers: dict[str, list[queue.Queue[tuple[str, dict[str, Any]]]]] = {}
         self.supply_chain_guard = McpSupplyChainGuard(
             self.policy_template.mcp_supply_chain,
             trusted_domains=set(self.policy_template.trusted_email_domains),
             audit_callback=lambda ev, payload: self._append_siem_entry("supply-chain", {"event": ev, **payload}),
         )
+        if hasattr(self.upstream, "on_notification") and getattr(self.upstream, "on_notification", None) is None:
+            self.upstream.on_notification = lambda msg: self.publish_session_event("*", "message", msg)
         self._latency_bucket_bounds: tuple[float, ...] = (1.0, 5.0, 20.0, 100.0, 500.0)
         self._latency_buckets: dict[str, int] = {str(b): 0 for b in self._latency_bucket_bounds}
         self._latency_buckets["+Inf"] = 0
@@ -104,6 +109,40 @@ class SessionGatewayManager:
     def close(self) -> None:
         self.upstream.close()
         self.session_store.close()
+
+    def subscribe_session_events(self, session_id: str) -> queue.Queue[tuple[str, dict[str, Any]]]:
+        """Register a live SSE notification queue for a session (receives session + broadcast '*' events)."""
+        q: queue.Queue[tuple[str, dict[str, Any]]] = queue.Queue(maxsize=128)
+        with self._lock:
+            self._sse_subscribers.setdefault(session_id, []).append(q)
+        return q
+
+    def unsubscribe_session_events(self, session_id: str, q: queue.Queue[tuple[str, dict[str, Any]]]) -> None:
+        with self._lock:
+            subs = self._sse_subscribers.get(session_id)
+            if subs and q in subs:
+                subs.remove(q)
+            if subs is not None and not subs:
+                self._sse_subscribers.pop(session_id, None)
+
+    def publish_session_event(self, session_id: str, event_type: str, payload: dict[str, Any]) -> int:
+        """Push a live SSE event to active subscribers for `session_id` (or all sessions if `session_id == '*'`)."""
+        targets: list[queue.Queue[tuple[str, dict[str, Any]]]] = []
+        with self._lock:
+            if session_id == "*":
+                for subs in self._sse_subscribers.values():
+                    targets.extend(subs)
+            else:
+                targets.extend(self._sse_subscribers.get(session_id, []))
+                targets.extend(self._sse_subscribers.get("*", []))
+        delivered = 0
+        for q in targets:
+            try:
+                q.put_nowait((event_type, payload))
+                delivered += 1
+            except queue.Full:
+                pass
+        return delivered
 
     def _evict_expired_locked(self, now: float) -> None:
         expired_ids = [
@@ -155,6 +194,9 @@ class SessionGatewayManager:
                     guard.gateway.session_call_count = persisted.session_call_count
                     guard.gateway.session_high_risk_call_count = persisted.session_high_risk_call_count
                     guard.gateway.session_egress_bytes = persisted.session_egress_bytes
+                    guard.gateway.turn_index = persisted.turn_index
+                    guard.gateway.last_taint_turn = persisted.last_taint_turn
+                    guard.gateway.artifact_graph.load_state(persisted.artifact_graph_state)
                 proxy = MCPGuardProxy(
                     guard=guard,
                     downstream_handler=self.upstream.send,
@@ -189,6 +231,9 @@ class SessionGatewayManager:
             session_call_count=gw.session_call_count,
             session_high_risk_call_count=gw.session_high_risk_call_count,
             session_egress_bytes=gw.session_egress_bytes,
+            turn_index=gw.turn_index,
+            last_taint_turn=gw.last_taint_turn,
+            artifact_graph_state=gw.artifact_graph.export_state(),
         )
         self.session_store.save_session(snap, ttl_sec=self.session_ttl_sec)
 
@@ -224,6 +269,21 @@ class SessionGatewayManager:
                     gw.untrusted_hosts.add(str(host))
             self._persist_slot(session_id, slot)
         return True
+
+    def apply_capability_token_header(self, session_id: str, header_value: str | None) -> tuple[bool, str]:
+        """Verify and attach an inbound HMAC-chained `X-IPI-Capability-Token` Macaroon to the session."""
+        if not header_value:
+            return True, ""
+        secret = self.policy_template.taint_hmac_secret or ""
+        if not secret:
+            return False, "Capability Macaroon header rejected: policy.taint_hmac_secret is not configured."
+        mac = CapabilityMacaroon.deserialize(header_value.strip())
+        if mac is None or not mac.verify(secret):
+            return False, "Invalid or tampered X-IPI-Capability-Token Macaroon signature."
+        slot = self._get_session(session_id)
+        with slot.lock:
+            slot.proxy.guard.gateway.active_macaroon = mac
+        return True, ""
 
     def export_taint_context_header(self, session_id: str) -> str | None:
         """Export an HMAC-signed `X-IPI-Taint-Context` header for downstream A2A/multi-agent hops."""
@@ -285,6 +345,17 @@ class SessionGatewayManager:
                 "tool": req.tool_name,
                 "status": req.status,
                 "reviewer": req.reviewer,
+                "scope": scope,
+            },
+        )
+        self.publish_session_event(
+            req.session_id,
+            "approval",
+            {
+                "event": "hitl_approval_resolved",
+                "approval_id": req.approval_id,
+                "tool": req.tool_name,
+                "status": req.status,
                 "scope": scope,
             },
         )
@@ -383,6 +454,16 @@ class SessionGatewayManager:
                             meta["approval_id"] = ticket.approval_id
                             res["_meta"] = meta
                             resp["result"] = res
+                            self.publish_session_event(
+                                session_id,
+                                "approval",
+                                {
+                                    "event": "hitl_approval_required",
+                                    "approval_id": ticket.approval_id,
+                                    "tool": tool_name,
+                                    "blocked_layer": layer,
+                                },
+                            )
                         if span is not None:
                             span.set_attribute("ipi_guard.decision", str(meta.get("decision", "deny")))
                             span.set_attribute("ipi_guard.blocked_layer", layer)

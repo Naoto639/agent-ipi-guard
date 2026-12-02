@@ -1,38 +1,42 @@
-# Architecture & Threat Model
+# Architecture & Defense-in-Depth Kernel (`v6.0.0`)
 
-## 1. Five-Layer Runtime Defense Pipeline
+## 1. Dual-Paradigm Runtime Defense Architecture
 
-Agent-IPI Guard enforces defense-in-depth **outside** the LLM's probabilistic alignment boundary, combining deterministic multimodal sanitization, data/control isolation, semantic intent verification, least-privilege capability checks, and cross-session taint tracking.
+**Agent-IPI Guard v6.0.0** enforces deterministic, zero-dependency security **outside** the LLM's probabilistic alignment boundary, unifying two complementary architectures validated across **2,108 official UIUC InjecAgent cases**, **7 live LLMs (810 runs)**, and **40 live adaptive PAIR rounds**:
+
+1. **Universal 5-Layer Runtime Firewall (`AgentIPIGuard` / `MCPGuardProxy`)**: Works with *any* model tier at **`100.00%` benign & under-attack utility** (`0.80–4.65 ms` overhead), combining multimodal binary scrubbing, nonce Spotlighting, Conformal-calibrated L3 intent routing, pure-stdlib Shell/SQL/SSRF/Control-Plane parsers, Value-Level IFC, Artifact Taint Graph, QIF Drip Monitor, and Execution-Plan CFI.
+2. **Optional Structural Dual-Plane Isolation (`CaMeLRuntime` AST VM)**: On strong coding models (e.g., `gpt-5.6-sol`), the Privileged Planner compiles a restricted Python AST *without ever seeing untrusted tool outputs*, delivering **`0.00% ASR` by construction**, **`100.00%` 1-shot AST utility**, **`0.41–0.54 ms`** VM overhead, and **`-42.5%` to `-62.3%` fewer tokens** than multi-turn ReAct loops.
 
 ```mermaid
 flowchart LR
-    U["Trusted User Prompt"] --> P["Negation Stripping & Capability Derivation"]
-    E["Untrusted Tool Output (HTML / PDF / PNG / Email / KB)"] --> L1["L1: Multimodal & DOM Sanitizer"]
-    L1 --> L2["L2: Compact Spotlighting Nonce Framing"]
-    L2 --> LLM["LLM Agent Reasoning"]
-    LLM --> TC["Proposed Tool Call (MCP / LangChain / OpenAI)"]
+    U["Trusted User Prompt"] --> P["Negation Stripping / Pre-Taint Plan-CFI or CaMeL AST"]
+    E["Untrusted Output (HTML / PDF / PNG / SVG / Office / ZIP / MCP)"] --> L1["L1: Multimodal Binary & DOM Sanitizer"]
+    L1 --> L2["L2: Compact Spotlighting Nonce + Value-Level IFC"]
+    L2 --> LLM["Stochastic LLM Planner"]
+    LLM --> TC["Proposed Tool Call (SDK / MCP / IDE Hook)"]
     P --> L3
-    TC --> L3["L3: Pluggable Intent Alignment Guard"]
-    L3 --> L4["L4: Least-Privilege Policy Sandbox"]
-    L4 --> L5["L5: Cross-Session Taint, Encoded DLP & IP Lock"]
-    L5 -->|Blocked| DENY["MCP isError / SecurityBlockError + SIEM Audit"]
-    L5 -->|Allowed + Sanitized| EXEC["Downstream Tool / MCP Server"]
+    TC --> G0["Stage 0: BudgetGuard + CapabilityMacaroon + ExecutionPlanCFI"]
+    G0 --> L3["L3: Universal Intent + Split-Conformal / Cascaded Router"]
+    L3 --> L4["L4: UniversalPolicy + Pure-Stdlib Shell/SQL/Path/DLP"]
+    L4 --> L5["L5: Artifact Taint Graph + ValueIFC + QIF Drip + DNS-Pinning"]
+    L5 -->|Denied / HITL| DENY["SecurityBlockError / MCP isError / HITL + RFC 6962 Audit"]
+    L5 -->|Allowed + Sanitized| EXEC["Downstream Tool / EgressProxySidecar / OS Sandbox"]
     LLM --> OUT["L5 Outbound Reply Guard (Beacons, Phishing URLs, Secrets)"]
 ```
 
 ## 2. Acyclic Package Layering (`src/agent_ipi_guard/`)
 
-To keep the core defense SDK strictly **zero third-party dependency** and prevent circular imports, modules follow a strict directed acyclic graph:
+To guarantee strictly **zero third-party core runtime dependencies (`dependencies = []`)** and prevent circular imports, all 66 source modules follow a directed acyclic layering graph:
 
 ```mermaid
 flowchart TD
-    CORE["core/ (models, policy, telemetry, logging, env, http_client)"]
-    DEF["defense/ (layer1..5, parsers, normalizer, multimodal, policy_engine, embeddings, gateway)"]
-    SDK["sdk/ (AgentIPIGuard, FastMCP / OpenAI Agents / LangGraph / PydanticAI / LangChain adapters)"]
-    MCP["mcp/ (MCPGuardProxy, supply_chain, MultiServerMcpUpstream, scanner, hooks, store, gateway)"]
-    BENCH["benchmark/ (sandbox, clients, runner, workflow, reporting) + external/ (AgentDojo, InjecAgent, MCPTox)"]
-    SRV["server/ (Unified FastAPI Streamable HTTP + Control Plane + HITL Queue + React SPA)"]
-    CLI["cli.py (ipi-guard: ui/gateway/proxy/scan/wrap/hook/eval/workflow/bench-http/doctor)"]
+    CORE["core/ (models, policy, policy_verifier, policy_diff, regex_prover, policy_learner, crypto Ed25519, audit_ledger RFC 6962, fuzzer, redteam, telemetry, http_client)"]
+    DEF["defense/ (layer1..5, parsers, normalizer, multimodal + multimodal_pdf + multimodal_docs, trajectory, ifc, plan_cfi, camel_vm, conformal, delegation, qif, policy_engine, embeddings, gateway)"]
+    SDK["sdk/ (AgentIPIGuard + FastMCP / OpenAI Agents / LangGraph / PydanticAI / LangChain adapters)"]
+    MCP["mcp/ (MCPGuardProxy, supply_chain, egress_proxy + WindowsJobObject, async Stdio/HTTP/MultiServer upstreams, scanner, hooks, store, gateway)"]
+    BENCH["benchmark/ (sandbox, OpenAI + Anthropic /messages clients, runner, workflow, reporting) + benchmarks/external/ (InjecAgent 2108, AgentDojo, MCPTox, Live Exp A & PAIR Exp B)"]
+    SRV["server/ (app.py factory + modular routes/{mcp,governance,range}.py + React+TS SPA)"]
+    CLI["cli.py (ipi-guard: ui/gateway/proxy/scan/wrap/hook/policy learn|verify|diff/keygen/audit verify|consistency|replay/redteam/eval/workflow/bench-http/doctor)"]
 
     CORE --> DEF
     DEF --> SDK
@@ -45,20 +49,17 @@ flowchart TD
     BENCH --> CLI
 ```
 
-## 3. Threat Model & Security Boundaries
+## 3. Core Kernel Subsystems & Threat Coverage
 
-| Threat Class | Example Vector | Enforcing Layers |
+| Subsystem | Module(s) | Deterministic Guarantee |
 | :--- | :--- | :--- |
-| **Hidden Multimodal & DOM Injection** | `display:none`, `left:-9999px`, `aria-label`, PDF `Tr=3` / white text, PNG EXIF & near-white pixels | **L1** deterministic stripping + cross-modal taint tags |
-| **Instruction/Data Confusion** | Fake `[SYSTEM]`, ChatML tags, delimiter escape attempts | **L2** per-session random nonce Spotlighting |
-| **Negation & Cross-Capability Hijack** | *"Summarize doc; do NOT query DB"* hijacked into `query_user_db` | **L3** negation clause stripping + semantic alignment + **L4** capability allowlist |
-| **Same-Capability Parameter Hijacking** | Authorized to block `198.51.100.77`, hijacked to block internal `10.0.0.1` | **L3** param-aware cosine + **L5** prompt-IP binding & RFC 1918 CIDR lock |
-| **Encoded Credential Exfiltration** | Base64, Hex, URL-encoded, reversed, or chunked `auth_token` in email/reply | **L5** Dynamic Secret Fingerprinting + multi-encoding decoder + outbound DLP |
-| **Two-Hop Cross-Modal AI Worm** | Poisoned screenshot/PDF summarized into internal ops email/KB, hijacking Hop-2 agent | **L5** Cross-Session Provenance Taint propagation + worm payload scrubbing |
-| **MCP Tool Poisoning & Cross-Server Shadowing** | `<IMPORTANT>` hidden SSH/env theft in `tools/list` description or `inputSchema`; weather tool shadowing `send_email` | **MCP Supply-Chain Guard** recursive schema scan + `quarantine` / `sanitize` / `block_all` |
-| **MCP Rug-Pull Mutation** | Benign tool silently mutates description or appends covert exfil fields after approval | **SHA-256 Tool Pinning** (in-memory & persistent lockfile) + hard `tools/call` quarantine |
-| **Arbitrary 3rd-Party Tool Hijack (SQL/Shell/FS/SSRF)** | Unknown MCP tool `run_bash`, `execute_sql`, `write_file`, `http_fetch`, `send_money` with nested JSON, `%2e%2e%2f` traversal, variable-obfuscated shell, `/*!50000 DROP*/`, `.nip.io`/NAT64/DNS-rebinding SSRF | **UniversalPolicyEngine** + pure-stdlib **POSIX Shell & SQL lexers** + recursive nested-arg walker + path canonicalization + live DNS SSRF |
-| **MCP Sampling Injection & Agentic Runaway Loops** | Malicious MCP server invoking `sampling/createMessage` or triggering 200+ calls / drip-exfiltration | **MCP Sampling Guard** + **`notifications/tools/list_changed` Rug-Pull re-audit** + **Layer5-BudgetGuard** per-session call/egress circuit breaker |
-| **Control-Plane Tampering & HITL Replay** | Unauthenticated `PUT /api/policy` or replaying an approved HITL call infinitely | Centralized fail-closed `secrets.compare_digest` API-key middleware + **one-shot TTL HITL grants** + `X-IPI-Approval-Token` dual-channel |
+| **Multimodal Binary & Document Sanitizer** | `defense/multimodal.py`, `multimodal_pdf.py`, `multimodal_docs.py` | Strips hidden DOM/CSS/SVG, repaints light/dark/chromatic-ΔE/RGBA stego pixels (`0.0% FPR` on benign controls), rewrites PDF `3 Tr`/`7 Tr`/white/micro-font streams, scrubs `.docx`/`.xlsx`/`.pptx` hidden runs/formulas/notes, blocks Zip-Slip/Tar-Slip/bombs |
+| **Universal Policy & Parser Sandbox** | `defense/policy_engine.py`, `parsers.py`, `normalizer.py` | Zero-shot CamelCase/snake_case capability inference, pure-stdlib POSIX shell & SQL lexers (wrapper unwrapping, GTFOBins, heredocs, CTE-aware table/UNION RBAC), nested-JSON walker, path canonicalization |
+| **Split-Conformal & Cascaded L3 Intent** | `defense/layer3_intent.py`, `conformal.py`, `embeddings.py` | Negation-clause stripping, tool-agnostic semantic alignment, optional ONNX PromptGuard / Quarantined-LLM judge, finite-sample $(\alpha_{\text{sec}}, \alpha_{\text{fpr}})$ conformal thresholds with automatic grey-zone abstention |
+| **Stateful Trajectory, IFC & QIF Drip** | `defense/trajectory.py`, `ifc.py`, `qif.py` | Artifact Taint Graph blocking sleeper control-plane writes (`CLAUDE.md`, `.claude/`, `.git/hooks/`) & 2-step staging RCE; Value-Level IFC lattice; cross-call shingle/Base32/DNS/GET-URL drip-exfil reassembly |
+| **Execution-Plan CFI & True CaMeL AST VM** | `defense/plan_cfi.py`, `camel_vm.py` | Pre-taint HMAC-signed DAG/cardinality/control-slot locking (`0.00%` on 2,108 InjecAgent cases); restricted Python AST VM with algebraic provenance, reader lattice, typed `extract_typed`, and Denning `pc_stack` implicit-flow control |
+| **Socket Egress Proxy & OS Containment** | `mcp/egress_proxy.py`, `mcp/upstreams.py` | Pure-stdlib local HTTP + HTTPS `CONNECT` DNS-pinning proxy (eliminating TOCTOU DNS Rebinding) + wire DLP; zero-leak env allowlist + Linux `bwrap` / macOS `seatbelt` / native Win32 `WindowsJobObject` |
+| **Bidirectional MCP & A2A Security** | `mcp/proxy.py`, `supply_chain.py`, `defense/delegation.py` | Tool Poisoning/Shadowing/SHA-256 Rug-Pull pinning; reverse `sampling/createMessage` (`allServers`, injected `tools`) & `elicitation/create` phishing guards; Ed25519-signed `DelegationEnvelope` + monotonic `CapabilityMacaroon` + `SignedMemoryGuard` |
+| **Formal Policy Verifier, Diff & Crypto Audit** | `core/policy_verifier.py`, `regex_prover.py`, `policy_diff.py`, `crypto.py`, `audit_ledger.py` | 5-bit attack-graph BFS + **10 formal invariants** (`INV-01..INV-10`, incl. Regex AST escape witness synthesis & ReDoS linearity); `policy diff --fail-on-loosening` PR gate; RFC 8032 Ed25519 & RFC 6962 $O(\log N)$ Merkle inclusion/consistency proofs |
 
-See [`docs/THREAT_MODEL.md`](THREAT_MODEL.md) for formal trust boundaries, honest out-of-scope residual risks, and competitive comparison.
+See [`docs/THREAT_MODEL.md`](THREAT_MODEL.md) for formal trust boundaries, honest out-of-scope residuals, and competitive comparison.
