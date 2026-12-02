@@ -24,21 +24,46 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Install MkDocs Material & sync landing pages
         run: |
           pip install --quiet mkdocs-material
-          cp README.md docs/index.md
-          cp benchmarks/results/SUMMARY.md docs/benchmarks_summary.md
-          cp benchmarks/results/EXTERNAL_BENCHMARKS.md docs/external_benchmarks.md
-          cp benchmarks/results/LIVE_MULTI_MODEL_BENCHMARK.md docs/LIVE_MULTI_MODEL_BENCHMARK.md
-          cp benchmarks/results/LIVE_PAIR_REDTEAM.md docs/LIVE_PAIR_REDTEAM.md
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+
+          repo_blob = "https://github.com/Naoto639/agent-ipi-guard/blob/main/"
+          rewrites = [
+              ("docs/assets/", "assets/"),
+              ("](docs/", "]("),
+              ("](benchmarks/results/", "]("),
+              ("](README.md)", "](index.md)"),
+              ("](LICENSE)", f"]({repo_blob}LICENSE)"),
+              ("](pyproject.toml)", f"]({repo_blob}pyproject.toml)"),
+              ("](.github/workflows/ci.yml)", f"]({repo_blob}.github/workflows/ci.yml)"),
+              ("](CITATION.cff)", f"]({repo_blob}CITATION.cff)"),
+          ]
+
+          for src_name, dst_name in [("README.md", "docs/index.md"), ("README.zh-CN.md", "docs/README.zh-CN.md")]:
+              text = Path(src_name).read_text(encoding="utf-8")
+              for old, new in rewrites:
+                  text = text.replace(old, new)
+              Path(dst_name).write_text(text, encoding="utf-8")
+
+          for bench_md in [
+              "SUMMARY.md",
+              "EXTERNAL_BENCHMARKS.md",
+              "LIVE_MULTI_MODEL_BENCHMARK.md",
+              "LIVE_PAIR_REDTEAM.md",
+          ]:
+              shutil.copyfile(Path("benchmarks/results") / bench_md, Path("docs") / bench_md)
+          PY
           mkdocs build --strict
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

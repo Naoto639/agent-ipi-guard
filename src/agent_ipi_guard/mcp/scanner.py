@@ -437,7 +437,14 @@ def wrap_mcp_config(
             continue
         cmd = str(entry["command"])
         args = [str(a) for a in (entry.get("args") or [])]
-        if "ipi-guard" in cmd.lower() or any("ipi-guard" in a.lower() for a in args):
+        cmd_name = Path(cmd).name.lower()
+        args_lower = [a.lower() for a in args]
+        is_already_wrapped = (
+            cmd_name in {"ipi-guard", "ipi-guard.exe", "agent-ipi-guard", "agent-ipi-guard.exe"}
+            or ("-m" in args_lower and any(a in {"agent_ipi_guard.cli", "agent_ipi_guard"} for a in args_lower))
+            or ("proxy" in args_lower and "--downstream-cmd" in args_lower)
+        )
+        if is_already_wrapped:
             wrapped_servers[srv_name] = entry
             continue
         downstream_cmd = " ".join([cmd, *args])

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Callable
+import contextlib
 import json
 import re
 import sys
@@ -686,6 +687,12 @@ class MCPGuardProxy:
 
         upstream = StdioMcpUpstream(downstream_cmd, on_notification=_on_server_msg)
         self.downstream_handler = upstream.send
+        # MCP JSON-RPC 2.0 stdio transport mandates UTF-8 regardless of host locale (e.g., Windows cp1252)
+        for _stream in (sys.stdin, sys.stdout):
+            reconfigure = getattr(_stream, "reconfigure", None)
+            if callable(reconfigure):
+                with contextlib.suppress(Exception):
+                    reconfigure(encoding="utf-8", errors="replace")
         try:
             for raw_line in sys.stdin:
                 line = raw_line.strip()

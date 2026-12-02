@@ -596,6 +596,19 @@ def test_multiserver_resources_prompts_store_ttl_and_cli_subcommands(
 
     wrapped_py = wrap_mcp_config(cfg_file, use_python_module=True)
     assert wrapped_py["mcpServers"]["local_srv"]["args"][0] == "-m"
+    # Regression: executable path inside an `agent-ipi-guard` repo directory must still be wrapped,
+    # while wrapping an already-wrapped config must be strictly idempotent.
+    repo_named_cfg = {
+        "mcpServers": {
+            "srv_in_repo": {
+                "command": "D:/a/agent-ipi-guard/agent-ipi-guard/.venv/Scripts/python.exe",
+                "args": ["examples/demo_enterprise_mcp_server.py"],
+            }
+        }
+    }
+    wrapped_repo = wrap_mcp_config(repo_named_cfg, use_python_module=True)
+    assert wrapped_repo["mcpServers"]["srv_in_repo"]["args"][:2] == ["-m", "agent_ipi_guard.cli"]
+    assert wrap_mcp_config(wrapped_repo, use_python_module=True) == wrapped_repo
 
     sarif_out = tmp_path / "scan.sarif"
     cli_main(["scan", "--config", str(cfg_file), "--format", "sarif", "--out", str(sarif_out)])

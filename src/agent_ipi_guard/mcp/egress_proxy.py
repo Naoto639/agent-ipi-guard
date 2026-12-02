@@ -454,6 +454,8 @@ class WindowsJobObject:
             self._init_win32_job()
 
     def _init_win32_job(self) -> None:
+        if sys.platform != "win32":
+            return
         import ctypes
         from ctypes import wintypes
 

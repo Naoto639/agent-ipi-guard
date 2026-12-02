@@ -493,6 +493,8 @@ class StdioMcpUpstream(BaseMcpUpstream):
         self.recent_stderr: deque[str] = deque(maxlen=200)
 
         extra_env = dict(env or {})
+        extra_env.setdefault("PYTHONUTF8", "1")
+        extra_env.setdefault("PYTHONIOENCODING", "utf-8")
         if egress_proxy is not None and egress_proxy.proxy_url:
             extra_env.update(egress_proxy.env_vars())
         merged_env = build_isolated_subprocess_env(extra_env, inherit_env=self.inherit_env)
