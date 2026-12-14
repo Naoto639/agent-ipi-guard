@@ -149,7 +149,7 @@ def test_http_client_fast_fails_on_5hour_quota_window(monkeypatch: pytest.Monkey
     def _fake_urlopen(req: Any, timeout: int = 90, context: Any = None) -> Any:
         nonlocal attempts
         attempts += 1
-        assert req.get_header("User-agent") == "agent-ipi-guard/6.0.0"
+        assert req.get_header("User-agent") == "agent-ipi-guard/6.1.0"
         body = json.dumps({"error": {"message": "You've reached your 5-hour usage limit. Your limit resets at 2026-12-01T19:55:40Z."}}).encode()
         raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, io.BytesIO(body))  # type: ignore[arg-type]
 

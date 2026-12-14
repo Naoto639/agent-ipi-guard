@@ -2,6 +2,22 @@
 
 All notable changes to **Agent-IPI Guard** are documented in this file.
 
+## [6.1.0] - 2026-12-14
+
+### 10-Second Onboarding (`init`/`uninstall`), Official `mcp 2.x` (`MCPServer`) Support & Cross-Platform Hardening
+- **One-Command Onboarding & Safe Rollback (`mcp/installer.py`, `cli.py`)**:
+  - Added zero-dependency `ipi-guard init` and `ipi-guard uninstall` with `--dry-run`, `--target auto|claude|mcp|all`, `--global`, `--policy`, `--python-module`, and `--json`.
+  - Safely merges `PreToolUse`/`PostToolUse` hooks into `.claude/settings.json` (preserving all user settings and custom hooks), wraps discovered `.mcp.json` / `.cursor/mcp.json` stdio servers with `.ipi-guard.bak` backups, and guarantees idempotent re-runs plus lossless rollback (falling back to `unwrap_mcp_config()` even if backups were removed).
+- **Native Official Python `mcp 2.x` (`MCPServer`) & `mcp 1.x` (`FastMCP`) Compatibility (`sdk/adapters.py`, `.github/workflows/upstream-compat.yml`)**:
+  - Upgraded `protect_mcp_server()` to protect `@srv.tool()`, programmatic `srv.add_tool()`, and pre-registered `_tool_manager._tools` idempotently across both official **`mcp 2.x` (`MCPServer`)** and **`mcp 1.x` (`FastMCP`)** without double-wrapping.
+  - Upgraded upstream compatibility CI to a dual-version live test matrix (`mcp>=2.0.0` + `mcp>=1.6.0,<2.0.0`) on Node 24 native GitHub Actions.
+- **Cross-Platform CI & Locale Hardening (`mcp/egress_proxy.py`, `mcp/proxy.py`, `mcp/upstreams.py`, `mcp/scanner.py`, `defense/multimodal.py`)**:
+  - Fixed Linux `mypy` platform narrowing on `WindowsJobObject` and Python 3.10 Pillow type stubs; enforced UTF-8 stdio transport in `MCPGuardProxy.serve_stdio()` and `StdioMcpUpstream` (`PYTHONUTF8=1`, `PYTHONIOENCODING=utf-8`) for non-UTF-8 Windows locales (`cp1252`).
+  - Fixed `wrap_mcp_config()` false-skip when an executable path resides inside a directory named `agent-ipi-guard`, and made double-wrapping strictly idempotent.
+- **Publication-Grade Visuals & Live Bilingual Docs (`docs/assets/`, `mkdocs.yml`, `.github/workflows/docs.yml`)**:
+  - Added reproducible Python visualization generator (`benchmarks/external/generate_release_visuals.py`) producing the 3-panel `benchmark_hero_v6.png` (+ vector `.svg`/`.pdf`) and 2:1 Retina `social_preview_v6.png`.
+  - Launched live bilingual MkDocs Material documentation at https://naoto639.github.io/agent-ipi-guard/ and reached **`202` passing tests** (`86%+` coverage) across Ubuntu Python 3.10–3.13 + Windows Python 3.12 with zero CI warnings.
+
 ## [6.0.0] - 2026-12-02
 
 ### Paradigm-Ceiling Zero-Dep Kernel, Formal Verification, RFC 8032/6962 Crypto & Live Multi-Model / PAIR Benchmarks

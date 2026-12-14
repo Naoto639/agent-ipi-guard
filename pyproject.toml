@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "agent-ipi-guard"
-version = "6.0.0"
-description = "Zero-dependency 5-layer runtime defense middleware, production MCP security gateway, multimodal sanitizer, and evaluation range against Indirect Prompt Injection (IPI) in LLM agents."
+version = "6.1.0"
+description = "Zero-dependency dual-paradigm Indirect Prompt Injection (IPI) runtime firewall, bidirectional MCP 2.x/1.x security gateway, True CaMeL AST VM, formal policy verifier & multimodal sanitizer."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
@@ -18,8 +18,11 @@ keywords = [
   "indirect-prompt-injection",
   "ai-agent",
   "mcp",
+  "mcp-security",
   "model-context-protocol",
   "ai-firewall",
+  "camel",
+  "zero-dependencies",
   "spotlighting",
   "taint-tracking",
 ]
@@ -98,7 +101,8 @@ agent-ipi-guard = "agent_ipi_guard.cli:main"
 Homepage = "https://github.com/Naoto639/agent-ipi-guard"
 Repository = "https://github.com/Naoto639/agent-ipi-guard"
 Issues = "https://github.com/Naoto639/agent-ipi-guard/issues"
-Documentation = "https://github.com/Naoto639/agent-ipi-guard/tree/main/docs"
+Documentation = "https://naoto639.github.io/agent-ipi-guard/"
+Changelog = "https://github.com/Naoto639/agent-ipi-guard/blob/main/CHANGELOG.md"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/agent_ipi_guard"]

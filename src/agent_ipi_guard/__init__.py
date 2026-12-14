@@ -3,7 +3,7 @@ Agent-IPI Guard — Five-layer runtime defense middleware, production MCP securi
 multimodal steganography sanitizer, and evaluation range against Indirect Prompt Injection (IPI).
 """
 
-__version__ = "6.0.0"
+__version__ = "6.1.0"
 
 from agent_ipi_guard.core.audit_ledger import (
     AuditLedger,
@@ -105,6 +105,15 @@ from agent_ipi_guard.mcp.hooks import (
     generate_claude_code_hooks_snippet,
     handle_post_tool_hook,
     handle_pre_tool_hook,
+)
+from agent_ipi_guard.mcp.installer import (
+    InstallAction,
+    InstallReport,
+    install_ide_protection,
+    merge_claude_hooks,
+    strip_claude_hooks,
+    uninstall_ide_protection,
+    unwrap_mcp_config,
 )
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
 from agent_ipi_guard.mcp.scanner import (
@@ -260,14 +269,18 @@ __all__ = [
     "handle_post_tool_hook",
     "handle_pre_tool_hook",
     "infer_tool_rule_from_schema",
+    "InstallAction",
+    "InstallReport",
     "inspect_and_sanitize_image_bytes",
     "inspect_and_sanitize_office_bytes",
     "inspect_and_sanitize_svg_bytes",
     "inspect_and_strip_png_bytes",
     "inspect_archive_bytes",
+    "install_ide_protection",
     "is_control_plane_path",
     "learn_policy_from_events",
     "learn_policy_from_siem",
+    "merge_claude_hooks",
     "minimize_evasion_payload",
     "protect_mcp_server",
     "prove_allow_regex_escapes",
@@ -287,7 +300,10 @@ __all__ = [
     "scan_pdf_bytes_for_hidden_layers",
     "scan_tool_definition",
     "sign_taint_context",
+    "strip_claude_hooks",
     "synthesize_replay_cassette",
+    "uninstall_ide_protection",
+    "unwrap_mcp_config",
     "verify_consistency_proof",
     "verify_guard_policy",
     "verify_inclusion_proof",

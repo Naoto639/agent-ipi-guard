@@ -421,7 +421,7 @@ def wrap_mcp_config(
     so traffic flows transparently through `ipi-guard proxy`.
     """
     if isinstance(config_or_path, (str, Path)):
-        raw = json.loads(Path(config_or_path).read_text(encoding="utf-8"))
+        raw = json.loads(Path(config_or_path).read_text(encoding="utf-8-sig"))
     else:
         raw = json.loads(json.dumps(config_or_path))
 

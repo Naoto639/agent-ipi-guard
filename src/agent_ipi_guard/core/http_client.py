@@ -22,7 +22,7 @@ def post_json_with_retry(
     headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
-        "User-Agent": "agent-ipi-guard/6.0.0",
+        "User-Agent": "agent-ipi-guard/6.1.0",
         "Authorization": f"Bearer {api_key}",
     }
     if extra_headers:

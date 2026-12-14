@@ -2,48 +2,54 @@
 
 # Agent-IPI Guard
 
-**零核心依赖的 LLM 智能体与 MCP 五层运行时安全防火墙 — 生产级 Streamable HTTP 网关、像素/PDF 隐写消毒器、Claude Code / Cursor 原生 Hook 与攻防靶场**
+**零核心依赖的双范式 AI 智能体与 MCP 2.x/1.x 运行时安全防火墙 — 五层确定性内核、True CaMeL AST 能力虚拟机、10 项形式化策略验证与 10 秒一键接入**
 
+[![CI](https://github.com/Naoto639/agent-ipi-guard/actions/workflows/ci.yml/badge.svg)](https://github.com/Naoto639/agent-ipi-guard/actions/workflows/ci.yml)
+[![MCP 2.x 兼容](https://github.com/Naoto639/agent-ipi-guard/actions/workflows/upstream-compat.yml/badge.svg)](https://github.com/Naoto639/agent-ipi-guard/actions/workflows/upstream-compat.yml)
+[![在线文档](https://img.shields.io/badge/在线文档-GitHub_Pages-0f766e.svg)](https://naoto639.github.io/agent-ipi-guard/)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/Python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.13-3776AB.svg)](pyproject.toml)
 [![Core Deps](https://img.shields.io/badge/核心依赖-零第三方依赖-059669.svg)](pyproject.toml)
-[![Tests](https://img.shields.io/badge/质量门禁-188_测试全绿_%7C_Mypy_严格模式-10b981.svg)](.github/workflows/ci.yml)
-[![Benchmarks](https://img.shields.io/badge/权威基准-2%2C108_InjecAgent_+_172_自建_+_600_对抗Fuzz-0ea5e9.svg)](benchmarks/results/EXTERNAL_BENCHMARKS.md)
+[![Tests](https://img.shields.io/badge/质量门禁-202_测试全绿_%7C_Mypy_严格模式-10b981.svg)](.github/workflows/ci.yml)
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [系统架构](docs/ARCHITECTURE.md) · [威胁模型与竞品对比](docs/THREAT_MODEL.md) · [部署手册](docs/DEPLOYMENT.md) · [API 与 CLI](docs/API.md) · [基准汇总](benchmarks/results/SUMMARY.md) · [外部公开基准](benchmarks/results/EXTERNAL_BENCHMARKS.md)
+[English](README.md) | [简体中文](README.zh-CN.md) | [在线文档站](https://naoto639.github.io/agent-ipi-guard/) | [系统架构](docs/ARCHITECTURE.md) | [威胁模型与竞品对比](docs/THREAT_MODEL.md) | [部署手册](docs/DEPLOYMENT.md) | [API 与 CLI](docs/API.md) | [外部公开基准](benchmarks/results/EXTERNAL_BENCHMARKS.md)
+
+<br />
+
+<img src="docs/assets/benchmark_hero_v6.png" alt="Agent-IPI Guard v6.1 实测基准主图：2,108 例官方 InjecAgent 五路帕累托、多模型双范式缩放定律与 40 轮自适应 PAIR 红队" width="100%" />
 
 </div>
 
 ---
 
-## 30 秒给你的 Claude Code / Cursor / MCP 装上运行时防火墙
+## 10 秒给你的 Claude Code / Cursor / MCP 装上运行时防火墙
 
-工具调用型大模型智能体在阅读不可信网页、PR、邮件、PDF 与截图的同时，往往持有 Shell、SQL、GitHub、Slack、邮箱与第三方 MCP Server 等高危权限。**Agent-IPI Guard** 在大模型推理外围构建确定性、亚毫秒级（`< 1 ms`）的**五层运行时安全边界**，且核心库**零第三方依赖**。
+工具调用型大模型智能体在阅读不可信网页、PR、邮件、PDF、Office 文档与截图的同时，往往持有 Shell、SQL、GitHub、Slack、邮箱与第三方 MCP Server 等高危权限。**Agent-IPI Guard** 在大模型推理外围构建确定性、低至亚 5 毫秒的**双范式运行时安全边界**，且核心库**零第三方依赖（`dependencies = []`）**。
 
 ```powershell
-# 1. 一行扫描本机 Claude Desktop / Cursor / VS Code 的 MCP 安全风险（支持 SARIF 2.1.0 接入 CI）
-pip install "git+https://github.com/Naoto639/agent-ipi-guard.git"
+# 1. 安装（PyPI 上线后直接一行安装，也可从 GitHub Release / 源码安装）
+pip install agent-ipi-guard
+# 或从 GitHub 安装：
+# pip install "git+https://github.com/Naoto639/agent-ipi-guard.git"
+
+# 2. 一键接入：自动配置 Claude Code Hooks 并代理包装本地 .mcp.json（自动生成 .bak 备份）
+ipi-guard init --dry-run          # 先安全预览将改动的文件
+ipi-guard init                    # 幂等一键安装；随时可用 `ipi-guard uninstall` 无损回滚
+
+# 3. 扫描本机 MCP 安全风险（SARIF 2.1.0）、证明 10 项形式化不变量并运行 6 轴对抗 Fuzzing
 ipi-guard scan --format sarif --out mcp-security.sarif --fail-on-high
-
-# 2. 一行托管现有 mcp.json，或生成 Claude Code / Cursor 原生 PreToolUse & PostToolUse Hooks
-ipi-guard wrap --config .mcp.json --out .mcp.guarded.json
-ipi-guard hook print-config
-
-# 3. 形式化证明策略安全不变量 + 运行 6 轴自适应变异对抗 Fuzzing（可直接入 CI 门禁）
 ipi-guard policy verify --strict
 ipi-guard redteam --fuzz --iterations 180 --seed 42 --min-score 100
 
-# 4. 影子模式试跑后自动归纳最小权限策略，或校验防篡改 Merkle 审计账本
+# 4. 影子模式归纳最小权限策略、校验 Ed25519/RFC-6962 审计账本，或启动控制面 UI
 ipi-guard policy learn --siem logs/mcp_siem.jsonl --out config/learned_policy.json --strict
 ipi-guard audit verify logs/audit_ledger.jsonl
-
-# 5. 一键启动内嵌式 React 控制面（中英双语 · 浅/深色主题 · 实时 HITL 审批队列）
 ipi-guard ui
 ```
 
 ---
 
-## v5.2 核心能力一览
+## v6.1 核心能力一览
 
 1. **生产级 Streamable HTTP & 异步多服 MCP 安全网关**：
    - 完整支持 `POST / GET（真长连接 StreamingResponse SSE）/ DELETE /mcp` 与兼容 `/mcp/jsonrpc`、`Mcp-Session-Id` 上游透传、`202` Notification 响应，以及双线程异步 `StdioMcpUpstream`（按 JSON-RPC `id` 乱序关联派发、Notification 不阻塞、后台排空 `stderr` 防死锁、单请求超时熔断）。
@@ -60,8 +66,8 @@ ipi-guard ui
    - **定量信息流防慢速滴水渗漏 & 抗 DNS Rebinding SSRF**：`DripExfilMonitor` 分通道重组跨调用乱序切片与 Base32 DNS 隧道密钥渗漏（覆盖 HTTP GET 拉取）；`DnsPinningGuard` 封堵 8 位十六进制泛解析（`7f000001.nip.io`）、K8s/Docker 内网域名与 TTL=0 双探针 DNS 重绑定。
    - **10 项形式化策略验证 + `policy diff` PR 门禁、6 轴 Fuzzing、RFC 8032/6962 账本 & Office/SVG/Zip-Slip 清洗**：`ipi-guard policy verify` 证明 **10 项安全不变量**（含正则 AST 逃逸 `INV-09` 与 ReDoS `INV-10`）；`ipi-guard policy diff old.json new.json --fail-on-loosening` 在 PR 阶段阻断策略降级；`ipi-guard redteam --fuzz` 实测 **`600/600 (100.00%)`** 全拦截；纯标准库 RFC 8032 **Ed25519 非对称验签**（`ipi-guard keygen`）+ RFC 6962 **O(log N) Merkle 包含/一致性证明**（`audit verify --public-key --prove-index` / `audit consistency`）支持跨组织防抵赖审计；纯标准库覆盖 SVG / `.docx` / `.xlsx` / `.pptx` / Zip-Slip / Tar-Slip。
    - **真网络层 DNS 钉扎代理、Windows Job Object、纯 Python AST 真 CaMeL 虚拟机 & 共形预测 L3 路由器**：`EgressProxySidecar`（本地 HTTP / HTTPS `CONNECT` 单次解析 IP 钉扎，物理消除 TOCTOU DNS Rebinding 并执行线速出站 DLP）+ Windows NT 内核 **`WindowsJobObject`** 进程树限额；纯标准库 **`CaMeLRuntime`** 能力虚拟机支持动态 `for`/`if` 下的变量级血缘、读者格保密性与 Denning 隐式流追踪；**`ConformalIntentRouter`** 提供分布无关有限样本 $(\alpha_{\text{sec}}, \alpha_{\text{fpr}})$ 共形风险界。
-4. **零门槛落地工具链 & 现代框架零依赖适配**：
-   - 零依赖适配 **FastMCP / 官方 `mcp` SDK**（每周自动化 CI 实测上游最新版兼容性）、**OpenAI Agents SDK**、**LangGraph**、**PydanticAI** 与 **LangChain**；
+4. **10 秒极速接入工具链（`init`、`uninstall`、`scan`、`wrap`、`hook`、`policy learn`）与官方 `mcp 2.x` / `1.x` 原生适配**：
+   - 零依赖 `protect_mcp_server()` 中间件同时兼容官方 **`mcp 2.x` (`MCPServer`)** 与 **`mcp 1.x` (`FastMCP`)**（覆盖 `@tool`、`add_tool()` 与预注册工具，双版本 CI 实测绿灯），并内置 **OpenAI Agents SDK**、**LangGraph**、**PydanticAI** 与 **LangChain** 适配器；
    - 三模式治理（`enforce` / `audit` / `approve` 抗重放单次 HITL）、SQLite/Redis 持久化、Prometheus `/metrics` 与可选 OpenTelemetry 链路追踪。
 
 ---

@@ -1,9 +1,11 @@
-# API & CLI Reference (`v6.0.0`)
+# API & CLI Reference (`v6.1.0`)
 
 ## 1. Unified CLI (`ipi-guard`)
 
 | Command | Purpose |
 | :--- | :--- |
+| `ipi-guard init` | One-command idempotent setup installing Claude Code `PreToolUse`/`PostToolUse` hooks & wrapping local MCP stdio configs with `.ipi-guard.bak` backups (`--target`, `--global`, `--dry-run`, `--json`) |
+| `ipi-guard uninstall` | Safely remove Agent-IPI Guard hooks and restore wrapped MCP configs (via `.bak` or automatic `--downstream-cmd` unwrapping) while keeping unrelated user settings intact |
 | `ipi-guard ui` | Launch unified FastAPI backend + embedded React+TS Control Plane (`--mcp-config`, `--store`, `--api-key`) |
 | `ipi-guard gateway` | Run production Streamable HTTP (`/mcp`) & JSON-RPC MCP gateway (`--upstream demo\|http\|stdio\|multi`, `--mcp-config`, `--store`, `--api-key`, `--siem-log`) |
 | `ipi-guard proxy` | Run transparent bidirectional stdio JSON-RPC 2.0 MCP security proxy (`--downstream-cmd ...`) |

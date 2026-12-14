@@ -394,7 +394,7 @@ def test_live_streamable_sse_endpoint_delivers_pushed_events() -> None:
         )
         assert resp.status_code == 200
         assert "event: endpoint" in resp.text
-        assert '"version": "6.0.0"' in resp.text
+        assert '"version": "6.1.0"' in resp.text
         assert "event: approval" in resp.text
         assert "hitl_approval_resolved" in resp.text
     finally:

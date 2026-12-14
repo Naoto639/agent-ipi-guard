@@ -39,6 +39,11 @@ from agent_ipi_guard.core.policy_verifier import render_verification_markdown, v
 from agent_ipi_guard.core.redteam import render_redteam_markdown, run_policy_redteam
 from agent_ipi_guard.mcp.gateway import SessionGatewayManager, run_concurrency_benchmark
 from agent_ipi_guard.mcp.hooks import generate_claude_code_hooks_snippet, handle_post_tool_hook, handle_pre_tool_hook
+from agent_ipi_guard.mcp.installer import (
+    install_ide_protection,
+    render_install_report,
+    uninstall_ide_protection,
+)
 from agent_ipi_guard.mcp.proxy import MCPGuardProxy
 from agent_ipi_guard.mcp.scanner import (
     discover_mcp_config_paths,
@@ -622,6 +627,38 @@ def _cmd_doctor(_args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_init(args: argparse.Namespace) -> int:
+    report = install_ide_protection(
+        project_dir=args.project_dir or None,
+        target=args.target,
+        global_scope=bool(args.global_scope),
+        mcp_configs=list(args.mcp_config) if args.mcp_config else None,
+        policy_path=args.policy,
+        use_python_module=bool(args.python_module),
+        dry_run=bool(args.dry_run),
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(render_install_report(report), end="")
+    return 0 if report.ok else 1
+
+
+def _cmd_uninstall(args: argparse.Namespace) -> int:
+    report = uninstall_ide_protection(
+        project_dir=args.project_dir or None,
+        target=args.target,
+        global_scope=bool(args.global_scope),
+        mcp_configs=list(args.mcp_config) if args.mcp_config else None,
+        dry_run=bool(args.dry_run),
+    )
+    if args.json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False, indent=2))
+    else:
+        print(render_install_report(report), end="")
+    return 0 if report.ok else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="ipi-guard",
@@ -629,6 +666,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"agent-ipi-guard {__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    # init (10-second onboarding)
+    p_init = sub.add_parser("init", help="One-command setup for Claude Code Hooks and MCP stdio config protection (with backups)")
+    p_init.add_argument("--project-dir", default="", help="Target workspace directory (defaults to current working directory)")
+    p_init.add_argument("--target", choices=("auto", "claude", "mcp", "all"), default="auto", help="Which integration targets to protect")
+    p_init.add_argument("--global", dest="global_scope", action="store_true", help="Also configure user-global ~/.claude/settings.json and IDE configs")
+    p_init.add_argument("--mcp-config", action="append", default=[], help="Explicit mcp.json / claude_desktop_config.json path to wrap (repeatable)")
+    p_init.add_argument("--policy", default="", help="Optional custom guard_policy.json path to pass to hooks/proxy")
+    p_init.add_argument("--python-module", action="store_true", help="Invoke via `python -m agent_ipi_guard.cli` instead of `ipi-guard`")
+    p_init.add_argument("--dry-run", action="store_true", help="Preview planned changes without writing any files")
+    p_init.add_argument("--json", action="store_true", help="Emit JSON summary")
+    p_init.set_defaults(func=_cmd_init)
+
+    # uninstall (safe rollback)
+    p_un = sub.add_parser("uninstall", help="Safely remove Agent-IPI Guard hooks and restore wrapped MCP configs")
+    p_un.add_argument("--project-dir", default="", help="Target workspace directory (defaults to current working directory)")
+    p_un.add_argument("--target", choices=("auto", "claude", "mcp", "all"), default="auto", help="Which integration targets to restore")
+    p_un.add_argument("--global", dest="global_scope", action="store_true", help="Restore user-global ~/.claude/settings.json and IDE configs")
+    p_un.add_argument("--mcp-config", action="append", default=[], help="Explicit wrapped MCP config path to restore (repeatable)")
+    p_un.add_argument("--dry-run", action="store_true", help="Preview rollback actions without writing any files")
+    p_un.add_argument("--json", action="store_true", help="Emit JSON summary")
+    p_un.set_defaults(func=_cmd_uninstall)
 
     # ui
     p_ui = sub.add_parser("ui", help="Launch the unified React Security Control Plane + MCP Gateway")
