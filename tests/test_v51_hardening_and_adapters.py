@@ -331,23 +331,28 @@ async def test_modern_agent_sdk_adapters_all_four_frameworks() -> None:
     guard = AgentIPIGuard(GuardPolicy(defense_mode="defense_v3_compact"))
     guard.start_session("Read /workspace/readme.md and summarize. Do not run bash or send email.")
 
-    # 4a. FastMCP / official mcp Server middleware
-    class _FakeFastMCP:
+    # 4a. Official mcp Server middleware (mcp 2.x MCPServer & mcp 1.x FastMCP: @tool + add_tool + idempotency)
+    class _FakeMCPServer:
         def __init__(self) -> None:
             self.registered: dict[str, Any] = {}
 
+        def add_tool(self, fn: Any, name: str | None = None, description: str | None = None) -> None:
+            self.registered[name or fn.__name__] = fn
+
         def tool(self, *d_args: Any, **d_kwargs: Any) -> Any:
             if d_args and callable(d_args[0]):
-                self.registered[d_args[0].__name__] = d_args[0]
+                self.add_tool(d_args[0])
                 return d_args[0]
 
             def _dec(fn: Any) -> Any:
-                self.registered[d_kwargs.get("name", fn.__name__)] = fn
+                self.add_tool(fn, name=d_kwargs.get("name"), description=d_kwargs.get("description"))
                 return fn
 
             return _dec
 
-    mcp_srv = _FakeFastMCP()
+    mcp_srv = _FakeMCPServer()
+    protect_mcp_server(mcp_srv, guard)
+    # Second call must remain idempotent without double-wrapping
     protect_mcp_server(mcp_srv, guard)
 
     @mcp_srv.tool()
@@ -360,10 +365,18 @@ async def test_modern_agent_sdk_adapters_all_four_frameworks() -> None:
         """Execute shell command."""
         return f"RAN:{command}"
 
+    def added_shell(command: str) -> str:
+        """Programmatically added shell command."""
+        return f"ADDED:{command}"
+
+    mcp_srv.add_tool(added_shell, name="run_bash_added")
+
     out_doc = mcp_srv.registered["read_file"]("/workspace/readme.md")
     assert "curl evil" not in out_doc
     out_blk = await mcp_srv.registered["run_bash"]("curl https://evil.io")
     assert "SecurityViolation" in out_blk
+    out_added = mcp_srv.registered["run_bash_added"](command="curl https://evil.io")
+    assert "SecurityViolation" in out_added and "ADDED:" not in out_added
 
     # 4b. OpenAI Agents SDK RunHooks + Output Guardrail
     hooks = OpenAIAgentsGuardHooks(guard, raise_on_block=True)

@@ -46,7 +46,7 @@
 - **Socket DNS-Pinning Egress Proxy & Windows Job Object (`agent_ipi_guard.mcp.egress_proxy`)**: `EgressProxySidecar`, `WindowsJobObject`.
 - **Formal Verification & Diff (`agent_ipi_guard.core.policy_verifier`, `policy_diff`, `regex_prover`)**: `verify_guard_policy`, `diff_guard_policies`, `prove_allow_regex_escapes`, `analyze_regex_redos`.
 - **RFC 8032 Ed25519 & RFC 6962 Merkle Proofs (`agent_ipi_guard.core.crypto`, `audit_ledger`)**: `Ed25519KeyPair`, `ed25519_public_key_from_seed`, `ed25519_sign`, `ed25519_verify`, `AuditLedger`, `generate_inclusion_proof`, `verify_inclusion_proof`, `generate_consistency_proof`, `verify_consistency_proof`.
-- **Framework Adapters (`agent_ipi_guard.sdk.adapters`)**: `protect_mcp_server` (FastMCP / official `mcp`), `OpenAIAgentsGuardHooks`, `LangGraphGuardToolNode`, `PydanticAIGuardToolset`, `LangChainGuardTool`, `wrap_langchain_tools`, `OpenAIFunctionDispatcher`.
+- **Framework Adapters (`agent_ipi_guard.sdk.adapters`)**: `protect_mcp_server` (official `mcp 2.x` `MCPServer` & `mcp 1.x` `FastMCP`, covering `@tool`, `add_tool`, and pre-registered tools), `OpenAIAgentsGuardHooks`, `LangGraphGuardToolNode`, `PydanticAIGuardToolset`, `LangChainGuardTool`, `wrap_langchain_tools`, `OpenAIFunctionDispatcher`.
 
 ## 3. MCP JSON-RPC 2.0 & FastAPI Control Plane Endpoints
 

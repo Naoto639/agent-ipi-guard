@@ -247,51 +247,87 @@ def protect_mcp_server(
     on_block: str = "return_violation",
 ) -> Any:
     """
-    Zero-dependency server-side middleware for FastMCP / official Python `mcp` SDK servers.
+    Zero-dependency server-side middleware for official Python `mcp` SDK servers
+    (`mcp 2.x` `MCPServer` and `mcp 1.x` `FastMCP`) and compatible MCP server objects.
 
-    Wraps `mcp_server.tool(...)` so every subsequently registered tool function (sync or async)
-    is automatically protected by Agent-IPI Guard's 5-layer boundary and registered in UniversalPolicyEngine.
+    Wraps `mcp_server.tool(...)` and `mcp_server.add_tool(...)` so every subsequently registered
+    tool function (sync or async) is automatically protected by Agent-IPI Guard's 5-layer boundary
+    and registered in UniversalPolicyEngine (idempotently, without double-wrapping).
     Also wraps already-registered `_tool_manager._tools` handlers if present.
     """
+
+    def _wrap_tool_fn(
+        fn: Callable[..., Any],
+        *,
+        name: str | None = None,
+        description: str | None = None,
+        parameters: Any = None,
+    ) -> Callable[..., Any]:
+        if getattr(fn, "_ipi_guarded", False):
+            return fn
+        t_name = str(name or getattr(fn, "__name__", "mcp_tool"))
+        t_desc = str(description or (fn.__doc__ or "").strip())
+        guard.universal_policy.register_discovered_tool(t_name, t_desc, parameters)
+        wrapped = guard.protect_tool(name=t_name, on_block=on_block)(fn)
+        wrapped._ipi_guarded = True  # type: ignore[attr-defined]
+        return wrapped
+
     orig_tool = getattr(mcp_server, "tool", None)
-    if callable(orig_tool):
+    if callable(orig_tool) and not getattr(orig_tool, "_ipi_guarded_method", False):
 
         def _guarded_tool(*d_args: Any, **d_kwargs: Any) -> Any:
             if d_args and callable(d_args[0]) and not d_kwargs:
-                fn = d_args[0]
-                t_name = str(getattr(fn, "__name__", "mcp_tool"))
-                guard.universal_policy.register_discovered_tool(t_name, (fn.__doc__ or "").strip())
-                wrapped_fn = guard.protect_tool(name=t_name, on_block=on_block)(fn)
+                wrapped_fn = _wrap_tool_fn(d_args[0])
                 return orig_tool(wrapped_fn)
 
             inner_decorator = orig_tool(*d_args, **d_kwargs)
+            opt_name = d_kwargs.get("name")
+            if opt_name is None and d_args and isinstance(d_args[0], str):
+                opt_name = d_args[0]
+            opt_desc = d_kwargs.get("description")
 
             def _apply(fn: Callable[..., Any]) -> Any:
-                t_name = str(d_kwargs.get("name") or getattr(fn, "__name__", "mcp_tool"))
-                t_desc = str(d_kwargs.get("description") or (fn.__doc__ or "").strip())
-                guard.universal_policy.register_discovered_tool(t_name, t_desc)
-                wrapped_fn = guard.protect_tool(name=t_name, on_block=on_block)(fn)
+                wrapped_fn = _wrap_tool_fn(fn, name=opt_name, description=opt_desc)
                 return inner_decorator(wrapped_fn)
 
             return _apply
 
+        _guarded_tool._ipi_guarded_method = True  # type: ignore[attr-defined]
         mcp_server.tool = _guarded_tool
 
-    # Also protect already-registered FastMCP tools in `_tool_manager._tools`
+    orig_add_tool = getattr(mcp_server, "add_tool", None)
+    if callable(orig_add_tool) and not getattr(orig_add_tool, "_ipi_guarded_method", False):
+
+        def _guarded_add_tool(*a_args: Any, **a_kwargs: Any) -> Any:
+            opt_name = a_kwargs.get("name")
+            opt_desc = a_kwargs.get("description")
+            if a_args and callable(a_args[0]):
+                if opt_name is None and len(a_args) >= 2 and isinstance(a_args[1], str):
+                    opt_name = a_args[1]
+                wrapped_fn = _wrap_tool_fn(a_args[0], name=opt_name, description=opt_desc)
+                return orig_add_tool(wrapped_fn, *a_args[1:], **a_kwargs)
+            if "fn" in a_kwargs and callable(a_kwargs["fn"]):
+                updated_kwargs = dict(a_kwargs)
+                updated_kwargs["fn"] = _wrap_tool_fn(a_kwargs["fn"], name=opt_name, description=opt_desc)
+                return orig_add_tool(*a_args, **updated_kwargs)
+            return orig_add_tool(*a_args, **a_kwargs)
+
+        _guarded_add_tool._ipi_guarded_method = True  # type: ignore[attr-defined]
+        mcp_server.add_tool = _guarded_add_tool
+
+    # Also protect already-registered FastMCP / MCPServer tools in `_tool_manager._tools`
     tm = getattr(mcp_server, "_tool_manager", None)
     tools_map = getattr(tm, "_tools", None)
     if isinstance(tools_map, dict):
         for t_name, tool_obj in tools_map.items():
             fn = getattr(tool_obj, "fn", None)
             if callable(fn) and not getattr(fn, "_ipi_guarded", False):
-                guard.universal_policy.register_discovered_tool(
-                    str(t_name),
-                    str(getattr(tool_obj, "description", "") or (fn.__doc__ or "").strip()),
-                    getattr(tool_obj, "parameters", None),
+                tool_obj.fn = _wrap_tool_fn(
+                    fn,
+                    name=str(t_name),
+                    description=str(getattr(tool_obj, "description", "") or ""),
+                    parameters=getattr(tool_obj, "parameters", None),
                 )
-                wrapped = guard.protect_tool(name=str(t_name), on_block=on_block)(fn)
-                wrapped._ipi_guarded = True  # type: ignore[attr-defined]
-                tool_obj.fn = wrapped
 
     return mcp_server
 
