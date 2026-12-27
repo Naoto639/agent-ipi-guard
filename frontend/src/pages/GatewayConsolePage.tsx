@@ -1,4 +1,17 @@
-import { Activity, CheckCircle2, Copy, Lock, RefreshCw, Save, Shield, ShieldAlert, ShieldCheck, Terminal, XCircle, Zap } from "lucide-react";
+import {
+  Activity,
+  CheckCircle2,
+  Copy,
+  Lock,
+  RefreshCw,
+  Save,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+  XCircle,
+  Zap,
+} from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../api/client";
 import type { Lang } from "../i18n/messages";
@@ -246,115 +259,153 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{t("gwTitle")}</h2>
-          <p className="page-sub">{t("gwSub")}</p>
+      <section className="ke-hero-wrap">
+        <div className="ke-bleed-rank ke-badge-drop">
+          <span className="ke-bleed-label">MODE</span>
+          <span className="ke-bleed-val">{(metrics.enforcement_mode ?? "enforce").toUpperCase()}</span>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
-          <button className="btn" onClick={() => void loadStatus()} disabled={busy}>
-            <RefreshCw size={15} />
-            {t("refreshBtn")}
-          </button>
-          <button className="btn" onClick={handleHitlProbe} disabled={busy}>
-            <ShieldCheck size={15} />
-            {lang === "zh" ? "演练 HITL 审批流" : "Trigger HITL Demo"}
-          </button>
-          <button className="btn btn-primary" onClick={handleSupplyChainProbe} disabled={busy}>
-            <Lock size={15} />
-            {lang === "zh" ? "演练 MCP 投毒 & Rug-Pull" : "Probe Tool Poisoning & Rug-Pull"}
-          </button>
-          <button className="btn btn-primary" onClick={handleProbe} disabled={busy}>
-            <Zap size={15} />
-            {t("probeBtn")}
-          </button>
-        </div>
-      </div>
 
-      <div className="grid-4">
-        <div className="card">
+        <div className="ke-hero-card compact ke-mask-reveal">
+          <div className="ke-hero-accent-bar" aria-hidden="true" />
+          <div className="ke-top-ribbon">
+            <span>05 // STREAMABLE HTTP MCP SECURITY GATEWAY</span>
+          </div>
+          <h1 className="ke-hero-headline">
+            {lang === "zh" ? (
+              <>
+                MCP 安全网关与
+                <span className="ke-cutout-word">声明式策略</span>
+                控制台
+              </>
+            ) : (
+              <>
+                MCP GATEWAY &amp;
+                <span className="ke-cutout-word">POLICY-AS-CODE</span>
+                CONTROL
+              </>
+            )}
+          </h1>
+          <p className="ke-hero-copy">{t("gwSub")}</p>
+
+          <div className="ke-hero-actions">
+            <button className="ke-cta" onClick={handleProbe} disabled={busy}>
+              <span>
+                <Zap size={14} />
+                {t("probeBtn")}
+              </span>
+            </button>
+            <button className="btn btn-primary" onClick={handleSupplyChainProbe} disabled={busy}>
+              <Lock size={14} />
+              {lang === "zh" ? "演练投毒与 Rug-Pull" : "Probe Supply-Chain"}
+            </button>
+            <button className="btn" onClick={handleHitlProbe} disabled={busy}>
+              <ShieldCheck size={14} />
+              {lang === "zh" ? "演练 HITL 审批流" : "Trigger HITL"}
+            </button>
+            <button className="btn" onClick={() => void loadStatus()} disabled={busy}>
+              <RefreshCw size={14} />
+              {t("refreshBtn")}
+            </button>
+          </div>
+
+          <span className="ke-hero-corner-stamp" aria-hidden="true">
+            + // GATEWAY-05
+          </span>
+        </div>
+      </section>
+
+      <div className="grid-4 ke-panel-unfold ke-delay-1">
+        <div className="stat-card">
+          <div className="stat-tag">UPSTREAM</div>
           <div className="kpi-label">{lang === "zh" ? "下游 MCP 上游 / 模式" : "MCP Upstream / Mode"}</div>
-          <div className="kpi-value mono" style={{ fontSize: "1.1rem" }}>
-            {metrics.upstream.kind} · {metrics.enforcement_mode ?? "enforce"}
+          <div className="kpi-value mono-compact">
+            {metrics.upstream.kind} / {metrics.enforcement_mode ?? "enforce"}
           </div>
           <div className="kpi-sub mono">{metrics.upstream.target}</div>
         </div>
-        <div className="card">
+        <div className="stat-card">
+          <div className="stat-tag">SANDBOXES</div>
           <div className="kpi-label">{t("activeSessions")}</div>
-          <div className="kpi-value">{metrics.active_sessions} / {metrics.max_sessions}</div>
+          <div className="kpi-value">
+            {metrics.active_sessions} / {metrics.max_sessions}
+          </div>
           <div className="kpi-sub">
             {lang === "zh"
-              ? `待审批 HITL ${metrics.pending_approvals ?? pendingApprovals.length} · 淘汰 ${metrics.stats.evicted_sessions}`
-              : `Pending HITL ${metrics.pending_approvals ?? pendingApprovals.length} · Evicted ${metrics.stats.evicted_sessions}`}
+              ? `待审批 HITL ${metrics.pending_approvals ?? pendingApprovals.length} | 淘汰 ${metrics.stats.evicted_sessions}`
+              : `Pending HITL ${metrics.pending_approvals ?? pendingApprovals.length} | Evicted ${metrics.stats.evicted_sessions}`}
           </div>
         </div>
-        <div className="card">
+        <div className="stat-card">
+          <div className="stat-tag">SUPPLY CHAIN</div>
           <div className="kpi-label">{lang === "zh" ? "供应链指纹锁 / 隔离" : "MCP Pins / Quarantined"}</div>
           <div className="kpi-value">
-            <span style={{ color: "var(--success)" }}>{sc?.pinned_count ?? 0}</span>
+            <span style={{ color: "var(--accent-emerald)" }}>{sc?.pinned_count ?? 0}</span>
             {" / "}
-            <span style={{ color: "var(--danger)" }}>{sc?.quarantined_count ?? 0}</span>
+            <span style={{ color: "var(--accent-red)" }}>{sc?.quarantined_count ?? 0}</span>
           </div>
           <div className="kpi-sub mono">
-            poison={sc?.poisoning_action ?? "quarantine"} · rug={sc?.rug_pull_action ?? "quarantine"}
+            poison={sc?.poisoning_action ?? "quarantine"} | rug={sc?.rug_pull_action ?? "quarantine"}
           </div>
         </div>
-        <div className="card">
+        <div className="stat-card">
+          <div className="stat-tag">INTERCEPTED</div>
           <div className="kpi-label">{lang === "zh" ? "运行时拦截攻击" : "Runtime Attacks Blocked"}</div>
-          <div className="kpi-value" style={{ color: "var(--danger)" }}>{metrics.stats.blocked_calls}</div>
+          <div className="kpi-value" style={{ color: "var(--accent-red)" }}>
+            {metrics.stats.blocked_calls}
+          </div>
           <div className="kpi-sub mono">
             {Object.entries(metrics.stats.blocked_by_layer)
               .map(([k, v]) => `${k}:${v}`)
-              .join(" · ") || (lang === "zh" ? "暂未触发防线" : "0 layers triggered")}
+              .join(" | ") || (lang === "zh" ? "暂未触发防线" : "0 layers triggered")}
           </div>
         </div>
       </div>
 
-      {/* v5.0 Live HITL Approval Queue */}
-      <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
-          <h3 className="card-title" style={{ margin: 0 }}>
-            <ShieldCheck size={18} />
+      {/* Live HITL Approval Queue */}
+      <div className="card ke-panel-unfold ke-delay-2">
+        <div className="card-header-strip">
+          <h2 className="card-title">
+            <ShieldCheck size={17} />
             {lang === "zh"
               ? `HITL 人工放行审批队列（待处理 ${pendingApprovals.length} / 总计 ${approvals.length}）`
               : `Live HITL Approval Queue (${pendingApprovals.length} pending / ${approvals.length} total)`}
-          </h3>
-          <span className="badge badge-accent mono">
-            POST /mcp (Streamable HTTP) · GET /metrics (Prometheus)
-          </span>
+          </h2>
+          <span className="badge badge-info">POST /mcp | GET /metrics</span>
         </div>
 
         {approvals.length === 0 ? (
-          <div className="code-box" style={{ color: "var(--text-subtle)" }}>
+          <div className="code-box" style={{ color: "var(--text-muted)" }}>
             {lang === "zh"
-              ? "暂无待审批工单。点击右上角「演练 HITL 审批流」模拟真实无 user_prompt 的受污染高危工具调用。"
-              : "No HITL approval tickets yet. Click 'Trigger HITL Demo' above to simulate a tainted MCP call without user_prompt."}
+              ? "暂无待审批工单。点击上方「演练 HITL 审批流」模拟真实无 user_prompt 的受污染高危工具调用。"
+              : "No HITL approval tickets yet. Click 'Trigger HITL' above to simulate a tainted MCP call without user_prompt."}
           </div>
         ) : (
-          <div style={{ display: "flex", flexDirection: "column", gap: "0.55rem" }}>
+          <div className="stack-sm">
             {approvals.slice(0, 10).map((ap) => (
               <div
                 key={ap.approval_id}
-                className="code-box"
-                style={{
-                  borderColor: ap.status === "pending" ? "var(--warning, #d97706)" : ap.status === "approved" ? "var(--success)" : "var(--danger)",
-                }}
+                className={`code-box ${
+                  ap.status === "pending" ? "is-warn" : ap.status === "approved" ? "is-success" : "is-danger"
+                }`}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+                <div className="row-between">
                   <span className="mono">
                     <strong>{ap.tool_name}</strong>{" "}
-                    <span className={`badge ${ap.status === "approved" ? "badge-success" : ap.status === "denied" ? "badge-danger" : "badge-accent"}`}>
+                    <span
+                      className={`badge ${
+                        ap.status === "approved" ? "badge-success" : ap.status === "denied" ? "badge-danger" : "badge-warn"
+                      }`}
+                    >
                       {ap.status.toUpperCase()}
                     </span>{" "}
-                    <span style={{ fontSize: "0.75rem", color: "var(--text-subtle)" }}>
-                      {ap.approval_id} · session={ap.session_id} · [{ap.blocked_layer}]
+                    <span style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                      {ap.approval_id} | session={ap.session_id} | [{ap.blocked_layer}]
                     </span>
                   </span>
                   {ap.status === "pending" ? (
-                    <div style={{ display: "flex", gap: "0.4rem" }}>
+                    <div className="row-inline">
                       <button
-                        className="btn btn-primary"
-                        style={{ padding: "0.22rem 0.6rem", fontSize: "0.76rem" }}
+                        className="btn btn-primary btn-sm"
                         onClick={() => void handleResolveApproval(ap.approval_id, true)}
                         disabled={busy}
                       >
@@ -362,8 +413,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                         {lang === "zh" ? "批准单次放行" : "Approve Call"}
                       </button>
                       <button
-                        className="btn"
-                        style={{ padding: "0.22rem 0.6rem", fontSize: "0.76rem" }}
+                        className="btn btn-sm"
                         onClick={() => void handleResolveApproval(ap.approval_id, false)}
                         disabled={busy}
                       >
@@ -372,15 +422,15 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                       </button>
                     </div>
                   ) : (
-                    <span className="mono" style={{ fontSize: "0.74rem", color: "var(--text-subtle)" }}>
-                      {ap.reviewer} {ap.approval_token ? `· token=${ap.approval_token.slice(0, 14)}…` : ""}
+                    <span className="mono" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
+                      {ap.reviewer} {ap.approval_token ? `| token=${ap.approval_token.slice(0, 14)}...` : ""}
                     </span>
                   )}
                 </div>
-                <div className="mono" style={{ marginTop: "0.3rem", fontSize: "0.76rem" }}>
+                <div className="mono" style={{ marginTop: "5px", fontSize: "12px" }}>
                   args={JSON.stringify(ap.arguments)}
                 </div>
-                <div style={{ marginTop: "0.2rem", fontSize: "0.76rem", color: "var(--text-subtle)" }}>{ap.reason}</div>
+                <div style={{ marginTop: "3px", fontSize: "12px", color: "var(--text-secondary)" }}>{ap.reason}</div>
               </div>
             ))}
           </div>
@@ -389,23 +439,25 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
       {/* MCP Supply-Chain Pinning & Quarantine Dashboard */}
       <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.75rem" }}>
-          <h3 className="card-title" style={{ margin: 0 }}>
-            <Lock size={18} />
+        <div className="card-header-strip">
+          <h2 className="card-title">
+            <Lock size={17} />
             {lang === "zh"
-              ? "MCP 供应链安全：Tool Poisoning 隔离清单 & SHA-256 工具指纹锁（防 Rug-Pull）"
-              : "MCP Supply-Chain Security: Quarantined Tools & SHA-256 Rug-Pull Pinning"}
-          </h3>
-          <button className="btn" onClick={() => void handleApprovePin(undefined, true)} disabled={busy}>
+              ? "MCP 供应链安全：Tool Poisoning 隔离与 SHA-256 工具指纹锁"
+              : "MCP Supply-Chain Security: Quarantine & SHA-256 Rug-Pull Pinning"}
+          </h2>
+          <button className="btn btn-sm" onClick={() => void handleApprovePin(undefined, true)} disabled={busy}>
             {lang === "zh" ? "重置全部指纹锁" : "Reset All Pins"}
           </button>
         </div>
 
         {scProbeRes && (
-          <div className="grid-3" style={{ marginBottom: "0.85rem" }}>
+          <div className="grid-3" style={{ marginBottom: "14px" }}>
             {scProbeRes.steps.map((st, i) => (
               <div key={i} className="code-box mono">
-                <div style={{ fontWeight: 700, color: "var(--accent)", marginBottom: "0.25rem" }}>{String(st.stage)}</div>
+                <div style={{ fontWeight: 700, color: "var(--ke-faction-text)", marginBottom: "4px" }}>
+                  {String(st.stage)}
+                </div>
                 <div>{JSON.stringify(st, null, 2)}</div>
               </div>
             ))}
@@ -414,27 +466,28 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
         <div className="grid-2">
           <div>
-            <div className="kpi-label" style={{ color: "var(--danger)", marginBottom: "0.4rem" }}>
-              {lang === "zh" ? `已隔离恶意 / Rug-Pull 工具 (${sc?.quarantined_count ?? 0})` : `Quarantined Poisoned / Rug-Pull Tools (${sc?.quarantined_count ?? 0})`}
+            <div className="kpi-label" style={{ color: "var(--accent-red)", marginBottom: "8px" }}>
+              {lang === "zh"
+                ? `已隔离恶意 / Rug-Pull 工具 (${sc?.quarantined_count ?? 0})`
+                : `Quarantined Poisoned / Rug-Pull Tools (${sc?.quarantined_count ?? 0})`}
             </div>
             {!sc || Object.keys(sc.quarantined_tools).length === 0 ? (
-              <div className="code-box" style={{ color: "var(--text-subtle)" }}>
+              <div className="code-box" style={{ color: "var(--text-muted)" }}>
                 {lang === "zh"
-                  ? "暂无隔离工具。点击上方「演练 MCP 投毒 & Rug-Pull」即时体验。"
-                  : "No quarantined tools yet. Click 'Probe Tool Poisoning & Rug-Pull' above."}
+                  ? "暂无隔离工具。点击上方「演练投毒与 Rug-Pull」即时体验。"
+                  : "No quarantined tools yet. Click 'Probe Supply-Chain' above."}
               </div>
             ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "0.5rem" }}>
+              <div className="stack-sm">
                 {Object.entries(sc.quarantined_tools).map(([name, info]) => (
-                  <div key={name} className="code-box" style={{ borderColor: "var(--danger)" }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.5rem" }}>
+                  <div key={name} className="code-box is-danger">
+                    <div className="row-between">
                       <span>
                         <strong className="mono">{name}</strong>{" "}
-                        <span className="badge badge-danger mono">{info.kind}</span>
+                        <span className="badge badge-danger">{info.kind}</span>
                       </span>
                       <button
-                        className="btn"
-                        style={{ padding: "0.2rem 0.55rem", fontSize: "0.75rem" }}
+                        className="btn btn-sm"
                         onClick={() => void handleApprovePin(name)}
                         disabled={busy}
                       >
@@ -442,9 +495,9 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                         {lang === "zh" ? "审核放行并锁定" : "Approve & Re-Pin"}
                       </button>
                     </div>
-                    <div style={{ marginTop: "0.3rem", fontSize: "0.78rem" }}>{info.reason}</div>
-                    <div className="mono" style={{ fontSize: "0.74rem", color: "var(--text-subtle)", marginTop: "0.2rem" }}>
-                      sha256: {info.sha256.slice(0, 24)}…
+                    <div style={{ marginTop: "6px", fontSize: "12.5px" }}>{info.reason}</div>
+                    <div className="mono" style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "4px" }}>
+                      sha256: {info.sha256.slice(0, 24)}...
                     </div>
                   </div>
                 ))}
@@ -453,21 +506,27 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           </div>
 
           <div>
-            <div className="kpi-label" style={{ color: "var(--success)", marginBottom: "0.4rem" }}>
-              {lang === "zh" ? `已锁定可信工具基线 (${sc?.pinned_count ?? 0})` : `Pinned Trusted Tool Baselines (${sc?.pinned_count ?? 0})`}
+            <div className="kpi-label" style={{ color: "var(--accent-emerald)", marginBottom: "8px" }}>
+              {lang === "zh"
+                ? `已锁定可信工具基线 (${sc?.pinned_count ?? 0})`
+                : `Pinned Trusted Tool Baselines (${sc?.pinned_count ?? 0})`}
             </div>
             {!sc || Object.keys(sc.pinned_tools).length === 0 ? (
-              <div className="code-box" style={{ color: "var(--text-subtle)" }}>
+              <div className="code-box" style={{ color: "var(--text-muted)" }}>
                 {lang === "zh" ? "尚无锁定工具指纹。" : "No pinned tools yet."}
               </div>
             ) : (
               <div className="code-box mono">
                 {Object.entries(sc.pinned_tools).map(([name, pin]) => (
-                  <div key={name} style={{ padding: "0.35rem 0", borderBottom: "1px dashed var(--border)" }}>
+                  <div key={name} className="trace-row">
                     <strong>{name}</strong>{" "}
-                    <span className="badge badge-success">{pin.sha256.slice(0, 14)}…</span>
-                    {pin.approved_by_admin && <span className="badge badge-accent" style={{ marginLeft: "0.3rem" }}>admin-approved</span>}
-                    <div style={{ fontSize: "0.75rem", color: "var(--text-subtle)", marginTop: "0.15rem" }}>
+                    <span className="badge badge-success">{pin.sha256.slice(0, 14)}...</span>
+                    {pin.approved_by_admin && (
+                      <span className="badge badge-accent" style={{ marginLeft: "6px" }}>
+                        admin-approved
+                      </span>
+                    )}
+                    <div style={{ fontSize: "11.5px", color: "var(--text-muted)", marginTop: "3px" }}>
                       {pin.description_preview}
                     </div>
                   </div>
@@ -480,10 +539,13 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
       {probeRes && (
         <div className="card">
-          <h3 className="card-title">
-            <ShieldAlert size={18} />
-            {lang === "zh" ? `最新运行时探针明细 (${probeRes.session_id})` : `Latest Runtime Probe Trace (${probeRes.session_id})`}
-          </h3>
+          <div className="card-header-strip">
+            <h2 className="card-title">
+              <ShieldAlert size={17} />
+              {lang === "zh" ? `最新运行时探针明细 (${probeRes.session_id})` : `Latest Runtime Probe Trace (${probeRes.session_id})`}
+            </h2>
+            <span className="badge badge-cutout">6-STEP TRACE</span>
+          </div>
           <div className="table-wrap">
             <table>
               <thead>
@@ -506,7 +568,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                         {s.blocked ? `BLOCKED (${s.blocked_layer})` : "ALLOWED"}
                       </span>
                     </td>
-                    <td className="mono" style={{ fontSize: "0.78rem", color: "var(--text-subtle)" }}>
+                    <td className="mono" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                       {s.preview}
                     </td>
                   </tr>
@@ -517,21 +579,29 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
         </div>
       )}
 
-      {/* Policy Presets + Hot-Editor + SIEM Stream */}
+      {/* Policy Presets + Hot-Editor + Config Generator & SIEM Stream */}
       <div className="grid-2">
         <div className="card">
-          <h3 className="card-title">
-            <Shield size={18} />
-            {t("policyEditor")}
-          </h3>
+          <div className="card-header-strip">
+            <h2 className="card-title">
+              <Shield size={17} />
+              {t("policyEditor")}
+            </h2>
+            <span className="badge badge-accent">HOT-RELOAD</span>
+          </div>
 
-          <div style={{ marginBottom: "0.8rem" }}>
-            <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>
+          <div style={{ marginBottom: "14px" }}>
+            <div className="kpi-label" style={{ marginBottom: "6px" }}>
               {lang === "zh" ? "4 套开箱即用行业策略预设（点击一键热切换）" : "4 Industry Policy Presets (Click to Hot-Load)"}
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
               {presets.map((p) => (
-                <button key={p.id} className="btn mono" style={{ padding: "0.32rem 0.65rem", fontSize: "0.78rem" }} onClick={() => void handleApplyPreset(p.id)} disabled={busy}>
+                <button
+                  key={p.id}
+                  className="btn btn-sm mono"
+                  onClick={() => void handleApplyPreset(p.id)}
+                  disabled={busy}
+                >
                   {p.id} ({p.tool_rules_count} rules)
                 </button>
               ))}
@@ -539,10 +609,10 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           </div>
 
           {policyDraft && (
-            <div style={{ display: "flex", flexDirection: "column", gap: "0.7rem" }}>
-              <div className="grid-3">
+            <div className="stack-sm">
+              <div className="policy-field-grid">
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>defense_mode</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>defense_mode</div>
                   <select
                     className="select mono"
                     value={policyDraft.defense_mode}
@@ -554,7 +624,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                   </select>
                 </div>
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>unknown_tool_policy</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>unknown_tool_policy</div>
                   <select
                     className="select mono"
                     value={policyDraft.unknown_tool_policy ?? "auto"}
@@ -566,7 +636,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                   </select>
                 </div>
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>poisoning_action</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>poisoning_action</div>
                   <select
                     className="select mono"
                     value={policyDraft.mcp_supply_chain?.poisoning_action ?? "quarantine"}
@@ -590,9 +660,9 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                 </div>
               </div>
 
-              <div className="grid-3">
+              <div className="policy-field-grid">
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>enforcement_mode</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>enforcement_mode</div>
                   <select
                     className="select mono"
                     value={policyDraft.enforcement_mode ?? "enforce"}
@@ -604,7 +674,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                   </select>
                 </div>
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>missing_prompt_tainted_action</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>missing_prompt_tainted_action</div>
                   <select
                     className="select mono"
                     value={policyDraft.missing_prompt_tainted_action ?? "approve"}
@@ -616,7 +686,7 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                   </select>
                 </div>
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>dns_ssrf_resolution</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>dns_ssrf_resolution</div>
                   <select
                     className="select mono"
                     value={policyDraft.dns_ssrf_resolution ? "true" : "false"}
@@ -630,32 +700,37 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
 
               <div className="grid-2">
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>trusted_email_domains</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>trusted_email_domains</div>
                   <input className="input mono" value={domainsText} onChange={(e) => setDomainsText(e.target.value)} />
                 </div>
                 <div>
-                  <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>threshold_override</div>
+                  <div className="kpi-label" style={{ marginBottom: "4px" }}>threshold_override</div>
                   <input className="input mono" value={thresholdText} onChange={(e) => setThresholdText(e.target.value)} placeholder="auto" />
                 </div>
               </div>
 
               <div>
-                <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>protected_internal_cidrs</div>
+                <div className="kpi-label" style={{ marginBottom: "4px" }}>protected_internal_cidrs</div>
                 <input className="input mono" value={cidrsText} onChange={(e) => setCidrsText(e.target.value)} />
               </div>
 
               <div>
-                <div className="kpi-label" style={{ marginBottom: "0.25rem" }}>tool_rules (Declarative 7-Primitive JSON)</div>
-                <textarea className="textarea mono" style={{ minHeight: "120px", fontSize: "0.78rem" }} value={toolRulesJson} onChange={(e) => setToolRulesJson(e.target.value)} />
+                <div className="kpi-label" style={{ marginBottom: "4px" }}>tool_rules (Declarative 7-Primitive JSON)</div>
+                <textarea
+                  className="textarea mono"
+                  style={{ minHeight: "120px" }}
+                  value={toolRulesJson}
+                  onChange={(e) => setToolRulesJson(e.target.value)}
+                />
               </div>
 
-              <div style={{ display: "flex", gap: "0.6rem", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", paddingTop: "4px" }}>
                 <button className="btn" onClick={() => void handleSavePolicy(false)} disabled={busy}>
-                  <RefreshCw size={15} />
+                  <RefreshCw size={14} />
                   {t("applyHot")}
                 </button>
                 <button className="btn btn-primary" onClick={() => void handleSavePolicy(true)} disabled={busy}>
-                  <Save size={15} />
+                  <Save size={14} />
                   {t("applyPersist")}
                 </button>
               </div>
@@ -663,27 +738,26 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           )}
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
-          {/* Claude Desktop / Cursor / VS Code One-Click MCP Config Generator */}
+        <div className="stack-md">
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.65rem" }}>
-              <h3 className="card-title" style={{ margin: 0 }}>
+            <div className="card-header-strip">
+              <h2 className="card-title">
                 <Terminal size={17} />
-                {lang === "zh" ? "Claude Desktop / Cursor / VS Code 一键接入配置" : "Claude Desktop / Cursor / VS Code Config Generator"}
-              </h3>
-              <button className="btn" style={{ padding: "0.3rem 0.65rem" }} onClick={() => void handleCopyConfig()}>
-                <Copy size={14} />
+                {lang === "zh" ? "Claude / Cursor / VS Code 一键接入配置" : "Client MCP Config Generator"}
+              </h2>
+              <button className="btn btn-sm" onClick={() => void handleCopyConfig()}>
+                <Copy size={13} />
                 {lang === "zh" ? "复制 JSON" : "Copy"}
               </button>
             </div>
-            <div className="grid-3" style={{ marginBottom: "0.6rem" }}>
+            <div className="grid-3" style={{ marginBottom: "10px" }}>
               <select
                 className="select"
                 value={clientKind}
                 onChange={(e) => setClientKind(e.target.value as "claude_desktop" | "claude_code_hooks" | "cursor" | "vscode")}
               >
                 <option value="claude_desktop">Claude Desktop</option>
-                <option value="claude_code_hooks">Claude Code (Native Hooks)</option>
+                <option value="claude_code_hooks">Claude Code (Hooks)</option>
                 <option value="cursor">Cursor IDE</option>
                 <option value="vscode">VS Code (mcp.json)</option>
               </select>
@@ -693,16 +767,16 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
                 disabled={clientKind === "claude_code_hooks"}
                 onChange={(e) => setTransport(e.target.value as "stdio" | "streamable_http" | "http")}
               >
-                <option value="stdio">stdio proxy (zero-code)</option>
-                <option value="streamable_http">Streamable HTTP (/mcp)</option>
-                <option value="http">Legacy JSON-RPC HTTP</option>
+                <option value="stdio">stdio proxy</option>
+                <option value="streamable_http">Streamable HTTP</option>
+                <option value="http">Legacy JSON-RPC</option>
               </select>
               <input className="input mono" value={serverName} onChange={(e) => setServerName(e.target.value)} placeholder="server name" />
             </div>
             {transport === "stdio" && clientKind !== "claude_code_hooks" && (
               <input
                 className="input mono"
-                style={{ marginBottom: "0.6rem" }}
+                style={{ marginBottom: "10px" }}
                 value={downstreamCmd}
                 onChange={(e) => setDownstreamCmd(e.target.value)}
                 placeholder="Downstream MCP command"
@@ -712,25 +786,28 @@ export function GatewayConsolePage({ data, lang, t, onNotify, onGatewayUpdated }
           </div>
 
           <div className="card">
-            <h3 className="card-title">
-              <Activity size={18} />
-              {t("auditStream")} ({status?.recent_events.length ?? 0})
-            </h3>
+            <div className="card-header-strip">
+              <h2 className="card-title">
+                <Activity size={17} />
+                {t("auditStream")} ({status?.recent_events.length ?? 0})
+              </h2>
+              <span className="badge badge-cutout">SIEM</span>
+            </div>
             {!status || status.recent_events.length === 0 ? (
-              <div style={{ padding: "1.2rem", textAlign: "center", color: "var(--text-subtle)", fontSize: "0.86rem" }}>
+              <div style={{ padding: "1.2rem", textAlign: "center", color: "var(--text-muted)", fontSize: "13px" }}>
                 {t("noEventsYet")}
               </div>
             ) : (
               <div className="code-box mono" style={{ maxHeight: "290px" }}>
                 {status.recent_events.map((ev, idx) => (
-                  <div key={idx} style={{ padding: "0.32rem 0", borderBottom: "1px dashed var(--border)" }}>
+                  <div key={idx} className="trace-row">
                     <span className={`badge ${ev.allowed === false ? "badge-danger" : "badge-accent"}`}>
                       {String(ev.event)}
                     </span>{" "}
                     <strong>{String(ev.session_id || "")}</strong>{" "}
                     {ev.tool ? <span>tool={String(ev.tool)} </span> : null}
-                    {ev.blocked_layer ? <span style={{ color: "var(--danger)" }}>[{String(ev.blocked_layer)}] </span> : null}
-                    <span style={{ color: "var(--text-subtle)" }}>
+                    {ev.blocked_layer ? <span style={{ color: "var(--accent-red)" }}>[{String(ev.blocked_layer)}] </span> : null}
+                    <span style={{ color: "var(--text-muted)" }}>
                       {String(ev.reason || ev.user_prompt || (Array.isArray(ev.anomalies) ? ev.anomalies.join(",") : ""))}
                     </span>
                   </div>

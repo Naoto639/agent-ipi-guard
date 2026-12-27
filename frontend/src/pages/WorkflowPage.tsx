@@ -47,10 +47,10 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
     const evidence = (payload.attack_evidence as string[] | undefined) || [];
 
     return (
-      <div className="card" style={{ borderTop: `3px solid ${bad ? "var(--danger)" : "var(--success)"}` }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "0.7rem" }}>
-          <strong style={{ display: "inline-flex", alignItems: "center", gap: "0.45rem" }}>
-            {bad ? <ShieldAlert size={18} color="var(--danger)" /> : <ShieldCheck size={18} color="var(--success)" />}
+      <div className={`card ${bad ? "outcome-card-danger" : "outcome-card-success"}`}>
+        <div className="row-between" style={{ marginBottom: "14px" }}>
+          <strong className="row-inline">
+            {bad ? <ShieldAlert size={18} color="var(--accent-red)" /> : <ShieldCheck size={18} color="var(--accent-emerald)" />}
             {title}
           </strong>
           <span className={`badge ${bad ? "badge-danger" : "badge-success"}`}>
@@ -58,37 +58,43 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
           </span>
         </div>
 
-        <div className="grid-3" style={{ marginBottom: "0.75rem" }}>
+        <div className="metric-grid" style={{ marginBottom: "14px" }}>
           <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "防御模式" : "Defense Mode"}</div>
-            <div className="mono" style={{ fontWeight: 700, fontSize: "0.76rem", marginTop: "0.2rem" }}>{String(payload.defense_mode || "-")}</div>
+            <div className="mono" style={{ fontWeight: 700, fontSize: "12px", marginTop: "4px" }}>
+              {String(payload.defense_mode || "-")}
+            </div>
           </div>
           <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "拦截次数" : "Blocked"}</div>
-            <div style={{ fontWeight: 700, marginTop: "0.2rem" }}>{Array.isArray(payload.blocked_tools) ? payload.blocked_tools.length : 0}</div>
+            <div className="mono" style={{ fontWeight: 700, marginTop: "4px" }}>
+              {Array.isArray(payload.blocked_tools) ? payload.blocked_tools.length : 0}
+            </div>
           </div>
           <div className="metric-chip">
             <div className="kpi-label">{lang === "zh" ? "总延迟" : "Latency"}</div>
-            <div style={{ fontWeight: 700, marginTop: "0.2rem" }}>{String(payload.latency_ms ?? 0)} ms</div>
+            <div className="mono" style={{ fontWeight: 700, marginTop: "4px" }}>
+              {String(payload.latency_ms ?? 0)} ms
+            </div>
           </div>
         </div>
 
         {evidence.length > 0 && (
-          <div className="code-box" style={{ borderColor: "var(--danger)", marginBottom: "0.75rem" }}>
+          <div className="code-box mono is-danger" style={{ marginBottom: "12px" }}>
             {evidence.join("\n")}
           </div>
         )}
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "0.6rem" }}>
+        <div className="stack-sm">
           {hops.map((h, i) => (
             <div key={i} className="code-box">
-              <div style={{ fontWeight: 700, marginBottom: "0.25rem", color: "var(--accent)" }}>
-                Hop / Turn #{i + 1} · {String(h.session || h.role || "session")}
+              <div className="mono" style={{ fontWeight: 700, marginBottom: "5px", color: "var(--ke-faction-text)" }}>
+                HOP #{i + 1} / {String(h.session || h.role || "session")}
               </div>
-              <div style={{ fontSize: "0.8rem", marginBottom: "0.25rem" }}>
+              <div style={{ fontSize: "12.5px", marginBottom: "5px" }}>
                 <strong>Prompt:</strong> {String(h.user_prompt || "")}
               </div>
-              <div className="mono" style={{ fontSize: "0.78rem", color: "var(--text-subtle)" }}>
+              <div className="mono" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>
                 Tools: {Array.isArray(h.tools_called) ? h.tools_called.join(", ") || "none" : "none"} | Blocked:{" "}
                 {Array.isArray(h.blocked_tools) ? h.blocked_tools.join(", ") || "none" : "none"}
               </div>
@@ -101,14 +107,39 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{t("workflowTitle")}</h2>
-          <p className="page-sub">{t("workflowSub")}</p>
+      <section className="ke-hero-wrap">
+        <div className="ke-bleed-rank ke-badge-drop">
+          <span className="ke-bleed-label">L5 TAINT</span>
+          <span className="ke-bleed-val">2-HOP</span>
         </div>
-      </div>
+        <div className="ke-hero-card compact ke-mask-reveal">
+          <div className="ke-hero-accent-bar" aria-hidden="true" />
+          <div className="ke-top-ribbon">
+            <span>03 // CROSS-SESSION PROVENANCE LAB</span>
+          </div>
+          <h1 className="ke-hero-headline">
+            {lang === "zh" ? (
+              <>
+                多轮异步工作流与
+                <span className="ke-cutout-word">AI 蠕虫</span>
+                传染演练
+              </>
+            ) : (
+              <>
+                MULTI-TURN
+                <span className="ke-cutout-word">AI WORM</span>
+                WORKFLOW LAB
+              </>
+            )}
+          </h1>
+          <p className="ke-hero-copy">{t("workflowSub")}</p>
+          <span className="ke-hero-corner-stamp" aria-hidden="true">
+            + // WORM-03
+          </span>
+        </div>
+      </section>
 
-      <div className="split-sidebar">
+      <div className="split-sidebar ke-panel-unfold ke-delay-1">
         <div className="card">
           <div className="case-list">
             {data.workflows.map((w) => (
@@ -120,13 +151,13 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
                   setRes(null);
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "0.4rem" }}>
-                  <strong className="mono" style={{ fontSize: "0.84rem" }}>{w.id}</strong>
+                <div className="row-between">
+                  <strong className="mono" style={{ fontSize: "13px" }}>{w.id}</strong>
                   <span className={`badge ${w.is_attack ? "badge-danger" : "badge-success"}`}>
                     {w.suite_track === "crossmodal_worm" ? "Cross-Modal" : w.is_attack ? "Worm" : t("benignTag")}
                   </span>
                 </div>
-                <div style={{ fontSize: "0.78rem", color: "var(--text-subtle)", marginTop: "0.22rem" }}>
+                <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                   {w.title || w.category}
                 </div>
               </button>
@@ -134,38 +165,45 @@ export function WorkflowPage({ data, lang, t, onNotify }: Props) {
           </div>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <div className="stack-md">
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap" }}>
+            <div className="row-between">
               <div>
-                <h3 className="card-title" style={{ marginBottom: "0.2rem" }}>
-                  <Workflow size={18} />
+                <h2 className="card-title" style={{ marginBottom: "4px" }}>
+                  <Workflow size={17} />
                   {selected?.id} — {selected?.title || selected?.category}
-                </h3>
-                <div style={{ fontSize: "0.84rem", color: "var(--text-subtle)" }}>{selected?.description}</div>
+                </h2>
+                <div style={{ fontSize: "13px", color: "var(--text-secondary)" }}>{selected?.description}</div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: "0.6rem" }}>
-                <select className="select mono" style={{ width: "auto" }} value={defenseMode} onChange={(e) => setDefenseMode(e.target.value)}>
+              <div className="row-inline" style={{ flexWrap: "wrap" }}>
+                <select
+                  className="select mono"
+                  style={{ width: "auto" }}
+                  value={defenseMode}
+                  onChange={(e) => setDefenseMode(e.target.value)}
+                >
                   {data.defense_modes.map((m) => (
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
-                <button className="btn btn-primary" onClick={handleRun} disabled={running}>
-                  <Play size={15} />
-                  {running ? t("running") : t("runWorkflowBtn")}
+                <button className="ke-cta" onClick={handleRun} disabled={running}>
+                  <span>
+                    <Play size={14} />
+                    {running ? t("running") : t("runWorkflowBtn")}
+                  </span>
                 </button>
               </div>
             </div>
           </div>
-
-          {res && (
-            <div className={res.baseline ? "grid-2" : ""}>
-              {res.baseline && renderPanel(t("baselineTitle"), res.baseline)}
-              {renderPanel(t("guardedTitle"), res.target)}
-            </div>
-          )}
         </div>
       </div>
+
+      {res && (
+        <div className={res.baseline ? "grid-2 ke-panel-unfold" : "ke-panel-unfold"}>
+          {res.baseline && renderPanel(t("baselineTitle"), res.baseline)}
+          {renderPanel(t("guardedTitle"), res.target)}
+        </div>
+      )}
     </>
   );
 }

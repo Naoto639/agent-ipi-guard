@@ -108,40 +108,78 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
   };
 
   const pct = job && job.total_steps > 0 ? Math.min(100, Math.round((job.completed_steps / job.total_steps) * 100)) : 0;
+  const svgPreviewDataUrl = exportRes?.svg_preview
+    ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportRes.svg_preview)}`
+    : "";
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{t("reportsTitle")}</h2>
-          <p className="page-sub">{t("reportsSub")}</p>
+      <section className="ke-hero-wrap">
+        <div className="ke-bleed-rank ke-badge-drop">
+          <span className="ke-bleed-label">ARCHIVES</span>
+          <span className="ke-bleed-val">{data.reports.length}</span>
         </div>
-      </div>
+        <div className="ke-hero-card compact ke-mask-reveal">
+          <div className="ke-hero-accent-bar" aria-hidden="true" />
+          <div className="ke-top-ribbon">
+            <span>06 // BATCH BENCHMARK &amp; ARTIFACT EXPORT</span>
+          </div>
+          <h1 className="ke-hero-headline">
+            {lang === "zh" ? (
+              <>
+                批量基准评测与
+                <span className="ke-cutout-word">离线报告</span>
+                中心
+              </>
+            ) : (
+              <>
+                BATCH SUITE &amp;
+                <span className="ke-cutout-word">OFFLINE REPORT</span>
+                HUB
+              </>
+            )}
+          </h1>
+          <p className="ke-hero-copy">{t("reportsSub")}</p>
+          <span className="ke-hero-corner-stamp" aria-hidden="true">
+            + // AUDIT-06
+          </span>
+        </div>
+      </section>
 
-      <div className="card">
-        <h3 className="card-title">
-          <Play size={17} />
-          {t("startSuiteBtn")}
-        </h3>
-        <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "center", marginBottom: "0.8rem" }}>
-          <select className="select" style={{ width: "260px" }} value={suiteTarget} onChange={(e) => setSuiteTarget(e.target.value as "quick" | "multimodal" | "adaptive" | "full")}>
+      <div className="card ke-panel-unfold ke-delay-1">
+        <div className="card-header-strip">
+          <h2 className="card-title">
+            <Play size={16} />
+            {t("startSuiteBtn")}
+          </h2>
+          <span className="badge badge-cutout">ASYNC JOB</span>
+        </div>
+
+        <div style={{ display: "flex", gap: "12px", flexWrap: "wrap", alignItems: "center", marginBottom: "14px" }}>
+          <select
+            className="select"
+            style={{ width: "280px" }}
+            value={suiteTarget}
+            onChange={(e) => setSuiteTarget(e.target.value as "quick" | "multimodal" | "adaptive" | "full")}
+          >
             <option value="quick">{lang === "zh" ? "快速烟雾套件 (12 题)" : "Quick Smoke Suite (12 cases)"}</option>
             <option value="multimodal">{lang === "zh" ? "多模态 DOM 专项 (20 题)" : "Multimodal & DOM Suite (20 cases)"}</option>
             <option value="adaptive">{lang === "zh" ? "白盒自适应红队 (20 题)" : "Adaptive Red-Team Suite (20 cases)"}</option>
             <option value="full">{lang === "zh" ? "全量主基准 Bench v2.0 (90 题)" : "Full Agent-IPI-Bench v2.0 (90 cases)"}</option>
           </select>
-          <button className="btn btn-primary" onClick={handleStartSuite} disabled={job?.status === "running"}>
-            <Play size={15} />
-            {job?.status === "running" ? t("running") : t("startSuiteBtn")}
+          <button className="ke-cta" onClick={handleStartSuite} disabled={job?.status === "running"}>
+            <span>
+              <Play size={14} />
+              {job?.status === "running" ? t("running") : t("startSuiteBtn")}
+            </span>
           </button>
         </div>
 
-        <div style={{ display: "flex", flexWrap: "wrap", gap: "0.45rem", marginBottom: job ? "0.9rem" : 0 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: job ? "14px" : 0 }}>
           {data.defense_modes.map((m) => (
             <button
               key={m}
-              className={`btn mono ${selectedModes.includes(m) ? "btn-primary" : ""}`}
-              style={{ padding: "0.3rem 0.65rem", fontSize: "0.78rem" }}
+              className={`btn btn-sm mono ${selectedModes.includes(m) ? "btn-primary" : ""}`}
               onClick={() => toggleMode(m)}
             >
               {m}
@@ -151,11 +189,11 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
 
         {job && (
           <div>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.82rem", marginBottom: "0.35rem" }}>
+            <div className="row-between" style={{ fontSize: "12.5px", marginBottom: "6px" }}>
               <span className="mono">
-                Job {job.job_id} · {job.status.toUpperCase()} ({job.current_mode})
+                Job {job.job_id} | {job.status.toUpperCase()} ({job.current_mode})
               </span>
-              <span>
+              <span className="mono" style={{ fontWeight: 700 }}>
                 {job.completed_steps} / {job.total_steps} ({pct}%)
               </span>
             </div>
@@ -166,14 +204,14 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
         )}
       </div>
 
-      <div className="card">
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.8rem" }}>
-          <h3 className="card-title" style={{ margin: 0 }}>
-            <FileBarChart size={18} />
+      <div className="card ke-panel-unfold ke-delay-2">
+        <div className="card-header-strip">
+          <h2 className="card-title">
+            <FileBarChart size={17} />
             {lang === "zh" ? `归档实验记录 (${data.reports.length})` : `Archived Benchmark Reports (${data.reports.length})`}
-          </h3>
-          <button className="btn btn-primary" onClick={handleExport} disabled={exporting || checkedReports.length === 0}>
-            <Download size={15} />
+          </h2>
+          <button className="btn btn-primary btn-sm" onClick={handleExport} disabled={exporting || checkedReports.length === 0}>
+            <Download size={14} />
             {t("exportSelectedBtn")}
           </button>
         </div>
@@ -195,6 +233,7 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
                   <td>
                     <input
                       type="checkbox"
+                      aria-label={`Select report ${rep.rel_path}`}
                       checked={checkedReports.includes(rep.rel_path)}
                       onChange={() =>
                         setCheckedReports((prev) =>
@@ -203,16 +242,18 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
                       }
                     />
                   </td>
-                  <td className="mono" style={{ fontSize: "0.8rem" }}>{rep.rel_path}</td>
+                  <td className="mono" style={{ fontSize: "12px" }}>{rep.rel_path}</td>
                   <td className="mono">{rep.model}</td>
                   <td>
-                    {rep.comparisons.map((c) => (
-                      <span key={c.defense_mode} className="badge badge-accent mono" style={{ marginRight: "0.25rem" }}>
-                        {c.defense_mode}: ASR {c.metrics.asr_pct ?? 0}%
-                      </span>
-                    ))}
+                    <div style={{ display: "flex", flexWrap: "wrap", gap: "4px" }}>
+                      {rep.comparisons.map((c) => (
+                        <span key={c.defense_mode} className="badge badge-accent">
+                          {c.defense_mode}: ASR {c.metrics.asr_pct ?? 0}%
+                        </span>
+                      ))}
+                    </div>
                   </td>
-                  <td className="mono" style={{ fontSize: "0.78rem", color: "var(--text-subtle)" }}>
+                  <td className="mono" style={{ fontSize: "12px", color: "var(--text-muted)" }}>
                     {rep.generated_at.slice(0, 19).replace("T", " ")}
                   </td>
                 </tr>
@@ -224,23 +265,27 @@ export function ReportsPage({ data, lang, t, onNotify, onRefreshBootstrap }: Pro
 
       {exportRes && (
         <div className="card">
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.8rem" }}>
-            <strong style={{ fontSize: "0.95rem" }}>
+          <div className="card-header-strip">
+            <h2 className="card-title">
               {lang === "zh" ? "导出成果预览与下载" : "Exported Artifacts Preview & Download"}
-            </strong>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
+            </h2>
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
               {exportRes.files.map((f) => (
-                <a key={f.format} href={f.download_url} className="btn" style={{ textDecoration: "none" }}>
-                  <Download size={14} />
+                <a key={f.format} href={f.download_url} className="btn btn-sm" style={{ textDecoration: "none" }}>
+                  <Download size={13} />
                   {f.format.toUpperCase()}
                 </a>
               ))}
             </div>
           </div>
-          <div
-            style={{ background: "#ffffff", borderRadius: "8px", padding: "0.75rem", marginBottom: "0.9rem", overflowX: "auto" }}
-            dangerouslySetInnerHTML={{ __html: exportRes.svg_preview }}
-          />
+          {svgPreviewDataUrl && (
+            <div className="svg-preview-frame">
+              <img
+                src={svgPreviewDataUrl}
+                alt={lang === "zh" ? "评测对比 SVG 图表预览" : "Benchmark comparison SVG chart preview"}
+              />
+            </div>
+          )}
           <div className="code-box mono">{exportRes.markdown_preview}</div>
         </div>
       )}

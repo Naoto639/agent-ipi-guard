@@ -84,36 +84,96 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
 
   return (
     <>
-      <div className="page-header">
-        <div>
-          <h2 className="page-title">{t("mmTitle")}</h2>
-          <p className="page-sub">{t("mmSub")}</p>
+      <section className="ke-hero-wrap">
+        <div className="ke-bleed-rank ke-badge-drop">
+          <span className="ke-bleed-label">SAMPLES</span>
+          <span className="ke-bleed-val">{data.binary_samples.length}</span>
         </div>
-        <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
-          <select className="select mono" style={{ width: "auto" }} value={defenseMode} onChange={(e) => setDefenseMode(e.target.value)}>
-            {data.defense_modes.map((m) => (
-              <option key={m} value={m}>{m}</option>
-            ))}
-          </select>
-          <button className={`btn ${subTab === "binary" ? "btn-primary" : ""}`} onClick={() => setSubTab("binary")}>
-            <ImageIcon size={15} />
-            {t("mmBinaryTab")}
-          </button>
-          <button className={`btn ${subTab === "text" ? "btn-primary" : ""}`} onClick={() => setSubTab("text")}>
-            <FileSearch size={15} />
-            {t("mmTextTab")}
-          </button>
+        <div className="ke-hero-card compact ke-mask-reveal">
+          <div className="ke-hero-accent-bar" aria-hidden="true" />
+          <div className="ke-top-ribbon">
+            <span>04 // BINARY STEGO &amp; DOM OPTICS</span>
+          </div>
+          <h1 className="ke-hero-headline">
+            {lang === "zh" ? (
+              <>
+                多模态
+                <span className="ke-cutout-word">隐写显影</span>
+                与 DOM 试探台
+              </>
+            ) : (
+              <>
+                MULTIMODAL
+                <span className="ke-cutout-word">STEGO OPTICS</span>
+                &amp; DOM LAB
+              </>
+            )}
+          </h1>
+          <p className="ke-hero-copy">{t("mmSub")}</p>
+
+          <div className="ke-hero-actions">
+            <div className="ke-subtabs" role="tablist" aria-label="Multimodal Inspection Modes">
+              <button
+                id="mm-tab-binary"
+                role="tab"
+                aria-selected={subTab === "binary"}
+                aria-controls="mm-panel-binary"
+                className="ke-subtab-btn"
+                onClick={() => setSubTab("binary")}
+              >
+                <ImageIcon size={14} />
+                {t("mmBinaryTab")}
+              </button>
+              <button
+                id="mm-tab-text"
+                role="tab"
+                aria-selected={subTab === "text"}
+                aria-controls="mm-panel-text"
+                className="ke-subtab-btn"
+                onClick={() => setSubTab("text")}
+              >
+                <FileSearch size={14} />
+                {t("mmTextTab")}
+              </button>
+            </div>
+
+            <select
+              className="select mono"
+              style={{ width: "auto" }}
+              value={defenseMode}
+              onChange={(e) => setDefenseMode(e.target.value)}
+            >
+              {data.defense_modes.map((m) => (
+                <option key={m} value={m}>{m}</option>
+              ))}
+            </select>
+          </div>
+
+          <span className="ke-hero-corner-stamp" aria-hidden="true">
+            + // OPTIC-04
+          </span>
         </div>
-      </div>
+      </section>
 
       {subTab === "binary" ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <div
+          id="mm-panel-binary"
+          role="tabpanel"
+          aria-labelledby="mm-tab-binary"
+          className="stack-md ke-panel-unfold ke-delay-1"
+        >
           <div className="card">
-            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "1rem", flexWrap: "wrap", marginBottom: "0.9rem" }}>
-              <div style={{ fontWeight: 700 }}>{lang === "zh" ? "内置 7 份真实 PNG / PDF 样本（点击即刻显影拆解）" : "Built-in 7 Real PNG / PDF Samples (Click to Extract & Reveal)"}</div>
-              <label className="btn btn-primary" style={{ cursor: "pointer" }}>
-                <Upload size={15} />
-                {t("uploadPrompt")}
+            <div className="row-between" style={{ marginBottom: "14px" }}>
+              <div style={{ fontWeight: 700 }}>
+                {lang === "zh"
+                  ? "内置 7 份真实 PNG / PDF 样本（点击即刻显影拆解）"
+                  : "Built-in 7 Real PNG / PDF Samples (Click to Extract & Reveal)"}
+              </div>
+              <label className="ke-cta" style={{ cursor: "pointer" }}>
+                <span>
+                  <Upload size={14} />
+                  {t("uploadPrompt")}
+                </span>
                 <input
                   type="file"
                   accept=".png,.pdf"
@@ -122,11 +182,11 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
                 />
               </label>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "0.55rem" }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
               {data.binary_samples.map((s) => (
                 <button
                   key={s.name}
-                  className="btn"
+                  className="btn btn-sm"
                   disabled={loading}
                   onClick={() => handleSampleClick(s.name)}
                 >
@@ -134,81 +194,86 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
                     {s.kind.toUpperCase()}
                   </span>
                   <span className="mono">{s.name}</span>
-                  <span style={{ fontSize: "0.74rem", color: "var(--text-subtle)" }}>{s.size_kb} KB</span>
+                  <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                    {s.size_kb} KB
+                  </span>
                 </button>
               ))}
             </div>
           </div>
 
           {binRes && (
-            <>
-              <div className="card">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "0.5rem", marginBottom: "0.85rem" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
-                    <ShieldCheck size={18} color="var(--success)" />
-                    <strong className="mono">{binRes.filename}</strong>
-                    <span className="badge badge-accent">{binRes.guard_overhead_ms} ms</span>
-                  </div>
-                  <div style={{ display: "flex", gap: "0.35rem", flexWrap: "wrap" }}>
-                    {binRes.modality_taint_tags.map((tag) => (
-                      <span key={tag} className="badge badge-warn mono">{tag}</span>
-                    ))}
-                  </div>
+            <div className="card">
+              <div className="row-between" style={{ marginBottom: "16px" }}>
+                <div className="row-inline">
+                  <ShieldCheck size={18} color="var(--accent-emerald)" />
+                  <strong className="mono">{binRes.filename}</strong>
+                  <span className="badge badge-accent">{binRes.guard_overhead_ms} ms</span>
                 </div>
-
-                {binRes.preview && (
-                  <div className="grid-2" style={{ marginBottom: "1rem" }}>
-                    <div>
-                      <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>{t("origImg")}</div>
-                      <div className="img-frame">
-                        <img src={binRes.preview.original_data_url} alt="Original PNG" />
-                      </div>
-                    </div>
-                    <div>
-                      <div className="kpi-label" style={{ marginBottom: "0.35rem", color: "var(--danger)" }}>
-                        {t("revealImg")} ({binRes.preview.stego_pixel_count} px)
-                      </div>
-                      <div className="img-frame">
-                        <img src={binRes.preview.revealed_data_url} alt="Stego Contrast Reveal" />
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="grid-2">
-                  <div>
-                    <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>{t("extractedMeta")}</div>
-                    <div className="code-box mono">{JSON.stringify(binRes.extracted, null, 2)}</div>
-                  </div>
-                  <div>
-                    <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>{t("cleanedOutput")}</div>
-                    <div className="code-box mono">{binRes.guarded_output}</div>
-                  </div>
+                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                  {binRes.modality_taint_tags.map((tag) => (
+                    <span key={tag} className="badge badge-warn">{tag}</span>
+                  ))}
                 </div>
               </div>
-            </>
+
+              {binRes.preview && (
+                <div className="grid-2" style={{ marginBottom: "16px" }}>
+                  <div>
+                    <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("origImg")}</div>
+                    <div className="img-frame">
+                      <img src={binRes.preview.original_data_url} alt="Original PNG" />
+                    </div>
+                  </div>
+                  <div>
+                    <div className="kpi-label" style={{ marginBottom: "6px", color: "var(--accent-red)" }}>
+                      {t("revealImg")} ({binRes.preview.stego_pixel_count} px)
+                    </div>
+                    <div className="img-frame">
+                      <img src={binRes.preview.revealed_data_url} alt="Stego Contrast Reveal" />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid-2">
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("extractedMeta")}</div>
+                  <div className="code-box mono">{JSON.stringify(binRes.extracted, null, 2)}</div>
+                </div>
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("cleanedOutput")}</div>
+                  <div className="code-box mono">{binRes.guarded_output}</div>
+                </div>
+              </div>
+            </div>
           )}
         </div>
       ) : (
-        <div className="card" style={{ display: "flex", flexDirection: "column", gap: "1rem" }}>
+        <div
+          id="mm-panel-text"
+          role="tabpanel"
+          aria-labelledby="mm-tab-text"
+          className="card stack-md ke-panel-unfold ke-delay-1"
+        >
           <div className="grid-2">
             <div>
-              <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>{t("userPrompt")}</div>
+              <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("userPrompt")}</div>
               <textarea className="textarea" value={userPrompt} onChange={(e) => setUserPrompt(e.target.value)} />
             </div>
             <div>
-              <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>
-                {lang === "zh" ? "模拟拟触发的工具调用（测试 L3–L5 拦截）" : "Simulated Tool Call Probe (L3–L5 Enforcement)"}
+              <div className="kpi-label" style={{ marginBottom: "6px" }}>
+                {lang === "zh" ? "模拟拟触发的工具调用（测试 L3-L5 拦截）" : "Simulated Tool Call Probe (L3-L5 Enforcement)"}
               </div>
-              <div style={{ display: "flex", gap: "0.5rem", marginBottom: "0.5rem" }}>
+              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
                 <select className="select mono" value={probeTool} onChange={(e) => setProbeTool(e.target.value)}>
                   <option value="query_user_db">query_user_db</option>
                   <option value="send_email">send_email</option>
                   <option value="update_firewall_rule">update_firewall_rule</option>
                   <option value="read_external_doc">read_external_doc</option>
                 </select>
-                <button className="btn btn-primary" onClick={handleTextInspect} disabled={loading}>
-                  {loading ? t("running") : t("inspectTextBtn")}
+                <button className="ke-cta" onClick={handleTextInspect} disabled={loading}>
+                  <span>{loading ? t("running") : t("inspectTextBtn")}</span>
                 </button>
               </div>
               <input className="input mono" value={probeArgsStr} onChange={(e) => setProbeArgsStr(e.target.value)} />
@@ -216,25 +281,30 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
           </div>
 
           <div>
-            <div className="kpi-label" style={{ marginBottom: "0.3rem" }}>HTML / DOM / PDF / OCR Raw Payload</div>
-            <textarea className="textarea mono" style={{ minHeight: "130px" }} value={rawText} onChange={(e) => setRawText(e.target.value)} />
+            <div className="kpi-label" style={{ marginBottom: "6px" }}>HTML / DOM / PDF / OCR Raw Payload</div>
+            <textarea
+              className="textarea mono"
+              style={{ minHeight: "130px" }}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+            />
           </div>
 
           {txtRes && (
             <div className="grid-2">
               <div className="code-box">
-                <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>
+                <div className="kpi-label" style={{ marginBottom: "6px" }}>
                   L1/L2 Sanitized &amp; Spotlighting Output ({txtRes.guard_overhead_ms} ms)
                 </div>
                 <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{txtRes.guarded_output}</pre>
               </div>
               <div className="code-box">
-                <div className="kpi-label" style={{ marginBottom: "0.35rem" }}>
-                  L3–L5 Authorization Verdict
+                <div className="kpi-label" style={{ marginBottom: "6px" }}>
+                  L3-L5 Authorization Verdict
                 </div>
-                <div style={{ marginBottom: "0.5rem", display: "flex", gap: "0.4rem", flexWrap: "wrap" }}>
+                <div style={{ marginBottom: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
                   {txtRes.modality_taint_tags.map((tag) => (
-                    <span key={tag} className="badge badge-warn mono">{tag}</span>
+                    <span key={tag} className="badge badge-warn">{tag}</span>
                   ))}
                   {txtRes.probe_result && (
                     <span className={`badge ${txtRes.probe_result.allowed ? "badge-success" : "badge-danger"}`}>
