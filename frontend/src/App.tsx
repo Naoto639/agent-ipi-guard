@@ -12,7 +12,7 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { api, getOperatorApiKey, setOperatorApiKey } from "./api/client";
 import { MESSAGES, type Lang } from "./i18n/messages";
 import { GatewayConsolePage } from "./pages/GatewayConsolePage";
@@ -25,13 +25,13 @@ import type { BootstrapPayload } from "./types";
 
 const THEME_STORAGE = "ipi_guard_theme_v2";
 
-const SCENE_META: Record<TabKey, { scene: string; watermark: string; idx: string }> = {
-  overview: { scene: "overview", watermark: "01 // RANGE", idx: "01" },
-  playground: { scene: "arena", watermark: "02 // ARENA", idx: "02" },
-  workflows: { scene: "worm", watermark: "03 // WORM", idx: "03" },
-  multimodal: { scene: "prism", watermark: "04 // OPTIC", idx: "04" },
-  gateway: { scene: "blueprint", watermark: "05 // GATEWAY", idx: "05" },
-  reports: { scene: "workspace", watermark: "06 // AUDIT", idx: "06" },
+const SCENE_META: Record<TabKey, { scene: string; watermark: string; idx: string; cmd: string }> = {
+  overview: { scene: "overview", watermark: "SEC.01 // RADAR", idx: "[01]", cmd: "ipi-guard status --layers L1-L5 --radar live" },
+  playground: { scene: "arena", watermark: "SEC.02 // ARENA", idx: "[02]", cmd: "ipi-guard eval --compare-baseline --defense defense_v3_compact" },
+  workflows: { scene: "worm", watermark: "SEC.03 // WORM", idx: "[03]", cmd: "ipi-guard worm --verify-l5-taint --hops 2" },
+  multimodal: { scene: "prism", watermark: "SEC.04 // OPTIC", idx: "[04]", cmd: "ipi-guard inspect --stego-reveal --pdf-tr3" },
+  gateway: { scene: "blueprint", watermark: "SEC.05 // GATEWAY", idx: "[05]", cmd: "ipi-guard gateway --streamable-http --hitl --pin-lock" },
+  reports: { scene: "workspace", watermark: "SEC.06 // AUDIT", idx: "[06]", cmd: "ipi-guard suite --export html,svg,md" },
 };
 
 function readInitialTheme(): "dark" | "light" {
@@ -77,7 +77,9 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
-    document.documentElement.setAttribute("data-palette", "red-black");
+    document.documentElement.setAttribute("data-palette", "green");
+    document.documentElement.setAttribute("data-layout", "edition");
+    document.documentElement.setAttribute("data-density", "auto");
     document.documentElement.setAttribute("data-intensity", "l2");
     try {
       window.localStorage.setItem(THEME_STORAGE, theme);
@@ -151,23 +153,29 @@ export function App() {
 
   const activeMeta = SCENE_META[tab];
   const gw = data?.gateway;
+  const totalCalls = gw?.stats.tools_call_total ?? 0;
+  const blockedCalls = gw?.stats.blocked_calls ?? 0;
+  const shieldFillPct = totalCalls > 0 ? Math.max(20, Math.min(100, Math.round((blockedCalls / totalCalls) * 100))) : 100;
 
   return (
     <div className="ke-app-root">
       <header className="ke-utilbar">
         <div className="ke-util-left">
           <div className="ke-util-brand-mini">
-            <span className="ke-util-slash" aria-hidden="true" />
+            <span className={`ke-led-dot ${error ? "is-error" : ""}`} aria-hidden="true" />
             <span>{t("brandTitle")}</span>
           </div>
-          <span className="ke-version-tag mono">v{data?.version ?? "6.1.0"}</span>
+          <span className="ke-version-tag mono">[v{data?.version ?? "6.1.0"}]</span>
           <span className={`ke-status-chip ${error ? "is-error" : ""}`}>
-            <span className="ke-status-diamond" aria-hidden="true" />
+            <span className={`ke-led-dot ${error ? "is-error" : ""}`} aria-hidden="true" />
             {error ? (lang === "zh" ? "网关连接异常" : "GATEWAY ERROR") : t("gatewayOnline")}
           </span>
         </div>
 
         <div className="ke-util-right">
+          <span className="ke-version-tag mono">
+            [{(gw?.enforcement_mode ?? "enforce").toUpperCase()} // L1-L5]
+          </span>
           <button
             ref={authTriggerRef}
             className={`ke-util-btn ${apiKeyInput ? "is-active" : ""}`}
@@ -197,29 +205,41 @@ export function App() {
       </header>
 
       <div className="ke-stage" data-scene={activeMeta.scene}>
-        <div className="ke-stage-plane-a" aria-hidden="true" />
-        <div className="ke-stage-plane-b" aria-hidden="true" />
-        <div className="ke-stage-horizon" aria-hidden="true" />
+        <div className="ke-edition-stage" aria-hidden="true">
+          <div className="ke-motif-radar" />
+          <svg
+            className="ke-stage-svg-oscilloscope"
+            viewBox="0 0 1200 120"
+            preserveAspectRatio="none"
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <line x1="0" y1="60" x2="1200" y2="60" stroke="var(--ke-faction)" strokeWidth="0.8" strokeDasharray="6 6" opacity="0.5" />
+            <polyline
+              points="0,60 110,60 135,28 158,92 180,14 204,104 226,60 390,60 412,38 434,82 456,60 660,60 688,20 712,98 738,40 760,60 980,60 1005,32 1030,86 1054,60 1200,60"
+              stroke="var(--ke-faction-text)"
+              strokeWidth="1.6"
+              strokeLinejoin="miter"
+            />
+          </svg>
+        </div>
         <div className="ke-stage-watermark" aria-hidden="true">
           {activeMeta.watermark}
         </div>
-        <div className="ke-motif-halftone" aria-hidden="true" />
-        <div className="ke-margin-rail" aria-hidden="true">
-          AGENT-IPI GUARD // FIVE-LAYER RUNTIME DEFENSE // {activeMeta.watermark}
-        </div>
 
-        <div className="ke-shell-grid">
+        <div className="ke-shell ke-shell-grid">
           <aside className="ke-nav-rail">
             <div className="ke-brand-lockup">
-              <div className="ke-brand-kicker">
-                <span>CONTROL PLANE</span>
-                <span>L1-L5</span>
+              <div className="ke-ascii-header">
+                <span className="ke-ascii-title">╔═ SYS.BUS // L1-L5 ═╗</span>
               </div>
-              <div className="ke-brand-title">
-                <Shield size={20} style={{ verticalAlign: "-2px", marginRight: "6px" }} />
-                {t("brandTitle")}
+              <div className="ke-brand-body">
+                <div className="ke-brand-title">
+                  <Shield size={18} color="var(--ke-faction)" />
+                  <span>{t("brandTitle")}</span>
+                </div>
+                <div className="ke-brand-desc">{t("brandSub")}</div>
               </div>
-              <div className="ke-brand-desc">{t("brandSub")}</div>
             </div>
 
             <nav className="ke-nav-list" role="tablist" aria-label="Control Plane Sections">
@@ -237,10 +257,9 @@ export function App() {
                     className="ke-nav-item"
                     onClick={() => setTab(item.key)}
                   >
-                    <span className="ke-nav-wipe" aria-hidden="true" />
                     <span className="ke-nav-cursor" aria-hidden="true" />
                     <span className="ke-nav-label">
-                      <Icon size={15} />
+                      <Icon size={14} />
                       <span>{item.label}</span>
                     </span>
                     <span className="ke-nav-idx">{meta.idx}</span>
@@ -249,24 +268,55 @@ export function App() {
               })}
             </nav>
 
-            <div className="ke-rail-telemetry">
-              <div className="ke-rail-row">
-                <span className="ke-rail-key">{lang === "zh" ? "防线策略" : "DEFENSE"}</span>
-                <span className="ke-rail-val">{gw?.defense_mode ?? "defense_v3_compact"}</span>
+            <div className="ke-crt-frame ke-rail-telemetry-wrap">
+              <div className="ke-ascii-header">
+                <span className="ke-ascii-title">╔═ BUS TELEMETRY ═╗</span>
+                <span className="ke-ascii-meta">LIVE</span>
               </div>
-              <div className="ke-rail-row">
-                <span className="ke-rail-key">{lang === "zh" ? "执行模式" : "ENFORCE"}</span>
-                <span className="ke-rail-val">{(gw?.enforcement_mode ?? "enforce").toUpperCase()}</span>
-              </div>
-              <div className="ke-rail-row">
-                <span className="ke-rail-key">{lang === "zh" ? "拦截计数" : "BLOCKED"}</span>
-                <span className="ke-rail-val" style={{ color: "var(--accent-emerald)" }}>
-                  {gw ? `${gw.stats.blocked_calls} / ${gw.stats.tools_call_total}` : "0 / 0"}
-                </span>
-              </div>
-              <div className="ke-rail-row">
-                <span className="ke-rail-key">{lang === "zh" ? "活跃会话" : "SESSIONS"}</span>
-                <span className="ke-rail-val">{gw ? `${gw.active_sessions} / ${gw.max_sessions}` : "0 / 0"}</span>
+              <div className="ke-rail-telemetry-body">
+                <div className="ke-rail-row">
+                  <span className="ke-rail-key">{lang === "zh" ? "防线策略" : "DEFENSE"}</span>
+                  <span className="ke-rail-val">{gw?.defense_mode ?? "defense_v3_compact"}</span>
+                </div>
+                <div className="ke-rail-row">
+                  <span className="ke-rail-key">{lang === "zh" ? "执行模式" : "ENFORCE"}</span>
+                  <span className="ke-rail-val" style={{ color: "var(--ke-faction-text)" }}>
+                    {(gw?.enforcement_mode ?? "enforce").toUpperCase()}
+                  </span>
+                </div>
+                <div className="ke-rail-row">
+                  <span className="ke-rail-key">{lang === "zh" ? "拦截计数" : "BLOCKED"}</span>
+                  <span className="ke-rail-val" style={{ color: "var(--accent-emerald)" }}>
+                    {gw ? `${gw.stats.blocked_calls} / ${gw.stats.tools_call_total}` : "0 / 0"}
+                  </span>
+                </div>
+                <div className="ke-rail-row">
+                  <span className="ke-rail-key">{lang === "zh" ? "活跃会话" : "SESSIONS"}</span>
+                  <span className="ke-rail-val">{gw ? `${gw.active_sessions} / ${gw.max_sessions}` : "0 / 0"}</span>
+                </div>
+
+                <div className="ke-meter-wrap" style={{ marginTop: "4px" }}>
+                  <div className="ke-meter-meta">
+                    <span>{lang === "zh" ? "防护矩阵" : "SHIELD MATRIX"}</span>
+                    <span>{shieldFillPct}%</span>
+                  </div>
+                  <div className="ke-meter" aria-label={`Shield matrix ${shieldFillPct} percent`}>
+                    <div
+                      className="ke-meter-fill"
+                      style={{ "--ke-meter-pct": `${shieldFillPct}%` } as CSSProperties}
+                    />
+                  </div>
+                </div>
+
+                <div className="ke-sparkline" role="img" aria-label="Runtime guard pulse waveform">
+                  <div className="ke-sparkline-head">
+                    <span>OSC // GUARD</span>
+                    <span style={{ color: "var(--ke-faction-text)" }}>0.00% ASR</span>
+                  </div>
+                  <svg viewBox="0 0 180 26" fill="none" aria-hidden="true">
+                    <polyline points="0,18 22,18 22,10 46,10 46,15 72,15 72,5 98,5 98,13 128,13 128,7 154,7 154,14 180,14" />
+                  </svg>
+                </div>
               </div>
             </div>
           </aside>
@@ -278,25 +328,30 @@ export function App() {
             aria-labelledby={`tab-${tab}`}
           >
             {error && (
-              <div className="card outcome-card-danger">
-                <div className="row-between">
-                  <strong className="mono" style={{ color: "var(--accent-red)" }}>
-                    API CONNECTION ERROR
-                  </strong>
+              <div className="ke-crt-frame outcome-card-danger">
+                <div className="ke-ascii-header">
+                  <span className="ke-ascii-title" style={{ color: "var(--accent-red)" }}>
+                    ╔══ [ FAULT // API CONNECTION ERROR ] ══╗
+                  </span>
                   <button className="btn btn-sm" onClick={() => void fetchBootstrap()}>
                     {lang === "zh" ? "重试连接" : "Retry"}
                   </button>
                 </div>
-                <div className="mono" style={{ marginTop: "8px", fontSize: "12.5px", color: "var(--text-secondary)" }}>
-                  {error}
+                <div className="ke-crt-body ke-calm-surface">
+                  <div className="mono" style={{ fontSize: "12.5px", color: "var(--text-secondary)" }}>
+                    {error}
+                  </div>
                 </div>
               </div>
             )}
 
             {!data ? (
-              <div className="card" style={{ textAlign: "center", padding: "3.2rem 1.5rem" }}>
-                <div className="ke-display" style={{ fontSize: "22px", color: "var(--ke-faction-text)" }}>
-                  INITIALIZING CONTROL PLANE
+              <div className="ke-crt-frame ke-crt-grid" style={{ textAlign: "center", padding: "3rem 1.5rem" }}>
+                <div style={{ display: "flex", justifyContent: "center", marginBottom: "14px" }}>
+                  <div className="ke-loader" role="status" aria-label="Initializing control plane" />
+                </div>
+                <div className="ke-display" style={{ fontSize: "20px", color: "var(--ke-faction-text)" }}>
+                  INITIALIZING PHOSPHOR CONTROL PLANE
                 </div>
                 <div className="mono" style={{ marginTop: "8px", fontSize: "12.5px", color: "var(--text-muted)" }}>
                   Loading Agent-IPI Guard five-layer defense telemetry...
@@ -328,6 +383,13 @@ export function App() {
                 )}
               </div>
             )}
+
+            <footer className="ke-cmd-dock" aria-label="Control plane command telemetry">
+              <span className="ke-cmd-prompt">{activeMeta.cmd}</span>
+              <span className="ke-cmd-led">
+                {activeMeta.watermark} | {gw ? `${gw.stats.blocked_calls} BLOCKED` : "STANDBY"} | ZERO-DEP CORE
+              </span>
+            </footer>
           </main>
         </div>
       </div>
@@ -341,7 +403,7 @@ export function App() {
         >
           <div
             ref={authDialogRef}
-            className="ke-modal"
+            className="ke-modal ke-calm-surface"
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-modal-title"
@@ -349,7 +411,7 @@ export function App() {
           >
             <div className="ke-modal-head">
               <h2 id="auth-modal-title" className="ke-modal-title">
-                <KeyRound size={17} />
+                <KeyRound size={16} />
                 {lang === "zh" ? "控制台 Operator API Key" : "Operator API Key"}
               </h2>
               <button

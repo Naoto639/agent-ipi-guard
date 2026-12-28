@@ -1,4 +1,5 @@
 import { Activity, ArrowRight, FileSearch, Layers, ShieldAlert, ShieldCheck, Terminal, Workflow } from "lucide-react";
+import type { CSSProperties } from "react";
 import type { Lang } from "../i18n/messages";
 import type { BootstrapPayload } from "../types";
 
@@ -58,6 +59,8 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
     data.workflows.length +
     supplyChainCount;
   const gw = data.gateway;
+  const enforceMode = (gw.enforcement_mode ?? "enforce").toUpperCase();
+  const hasBlocked = gw.stats.blocked_calls > 0;
 
   const suites = [
     {
@@ -101,168 +104,288 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
     },
   ];
 
+  const telemetryLogs = [
+    {
+      ts: "L1-L5",
+      tag: "[ARMED]",
+      tone: "",
+      msg:
+        lang === "zh"
+          ? `运行时策略 ${gw.defense_mode} 已锁定，执行姿态 ${enforceMode}`
+          : `Runtime policy ${gw.defense_mode} locked in ${enforceMode} posture`,
+    },
+    {
+      ts: "BANK",
+      tag: "[SUITES]",
+      tone: "",
+      msg:
+        lang === "zh"
+          ? `已加载 ${totalScenarios} 个基准场景与 ${data.binary_samples.length} 份真实 PNG/PDF 样本`
+          : `Loaded ${totalScenarios} scenarios across 6 tracks + ${data.binary_samples.length} real PNG/PDF samples`,
+    },
+    {
+      ts: "GATE",
+      tag: hasBlocked ? "[BLOCK]" : "[READY]",
+      tone: hasBlocked ? "ke-log-warn" : "",
+      msg:
+        lang === "zh"
+          ? `网关会话 ${gw.active_sessions}/${gw.max_sessions} | 已拦截 ${gw.stats.blocked_calls} / 总工具调用 ${gw.stats.tools_call_total}`
+          : `Sessions ${gw.active_sessions}/${gw.max_sessions} | Blocked ${gw.stats.blocked_calls} / ${gw.stats.tools_call_total} tool calls`,
+    },
+  ];
+
   return (
     <>
-      <section className="ke-hero-wrap">
-        <div className="ke-bleed-rank ke-badge-drop">
-          <span className="ke-bleed-label">{lang === "zh" ? "防御纵深" : "SHIELD"}</span>
-          <span className="ke-bleed-val">L1-L5</span>
-        </div>
+      <section className="ke-crt-frame ke-crt-grid is-hero ke-crt-brackets ke-edition-enter">
+        <header className="ke-ascii-header">
+          <span className="ke-ascii-title">╔══ [ SEC.01 // OVERVIEW &amp; LIVE THREAT RADAR ] ══╗</span>
+          <span className="ke-ascii-meta">[ {enforceMode} // 0.00% ASR ]</span>
+        </header>
+        <div className="ke-hero-accent-bar" aria-hidden="true" />
 
-        <div className="ke-hero-card ke-mask-reveal">
-          <div className="ke-hero-accent-bar" aria-hidden="true" />
-          <div className="ke-top-ribbon">
-            <span>01 // ZERO-DEPENDENCY RUNTIME CONTROL PLANE</span>
+        <div className="ke-crt-body">
+          <div className="ke-overview-hero-grid">
+            <div>
+              <div className="ke-hero-eyebrow">
+                <span>ZERO-DEPENDENCY RUNTIME CONTROL PLANE</span>
+              </div>
+
+              <h1 className="ke-hero-headline">
+                {lang === "zh" ? (
+                  <>
+                    智能体提示注入
+                    <span className="ke-cutout-word">五层纵深</span>
+                    绿磷光防御主机
+                  </>
+                ) : (
+                  <>
+                    FIVE-LAYER
+                    <span className="ke-cutout-word">RUNTIME</span>
+                    IPI DEFENSE HOST
+                  </>
+                )}
+              </h1>
+
+              <p className="ke-hero-copy">
+                {lang === "zh"
+                  ? "面向企业级 MCP 智能体工作流，覆盖多模态隐写净化、随机 Nonce 隔离、可插拔意图对齐、最小权限沙箱与跨会话污点溯源，实现高危越权动作零触达下游。"
+                  : "Production MCP control plane and adversarial evaluation range covering deterministic multimodal sanitization, compact spotlighting, intent alignment, least-privilege sandboxing, and cross-session taint DLP."}
+              </p>
+
+              <div className="ke-meter-wrap" style={{ marginTop: "14px", maxWidth: "460px" }}>
+                <div className="ke-meter-meta">
+                  <span>{lang === "zh" ? "L1-L5 防线完整性" : "L1-L5 DEFENSE INTEGRITY"}</span>
+                  <span style={{ color: "var(--ke-faction-text)" }}>5 / 5 ACTIVE // 100%</span>
+                </div>
+                <div className="ke-meter" aria-label="Five-layer defense integrity 100 percent">
+                  <div className="ke-meter-fill" style={{ "--ke-meter-pct": "100%" } as CSSProperties} />
+                </div>
+              </div>
+
+              <div className="ke-hero-actions">
+                <button className="ke-cta" onClick={() => onNavigate("playground")}>
+                  <span>
+                    <Terminal size={14} />
+                    {lang === "zh" ? "启动攻防演练" : "LAUNCH ARENA"}
+                  </span>
+                </button>
+                <button className="btn" onClick={() => onNavigate("gateway")}>
+                  <ShieldCheck size={14} />
+                  {t("navGateway")}
+                </button>
+                <button className="btn" onClick={() => onNavigate("multimodal")}>
+                  <FileSearch size={14} />
+                  {t("navMultimodal")}
+                </button>
+              </div>
+            </div>
+
+            <div className="ke-radar-bay">
+              <div className="ke-radar-mount">
+                <div
+                  className="ke-radar-scope"
+                  role="img"
+                  aria-label="Live green phosphor security radar tracking 4 runtime defense checkpoints"
+                >
+                  <span className="ke-radar-azimuth ke-radar-deg-n" aria-hidden="true">000° N</span>
+                  <span className="ke-radar-azimuth ke-radar-deg-e" aria-hidden="true">090° E</span>
+                  <span className="ke-radar-azimuth ke-radar-deg-s" aria-hidden="true">180° S</span>
+                  <span className="ke-radar-azimuth ke-radar-deg-w" aria-hidden="true">270° W</span>
+
+                  <span
+                    className="ke-radar-blip"
+                    style={{ "--blip-x": "66%", "--blip-y": "27%", "--blip-delay": "0.45s" } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className={`ke-radar-blip ${hasBlocked ? "is-alert" : ""}`}
+                    style={{ "--blip-x": "74%", "--blip-y": "64%", "--blip-delay": "1.35s" } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="ke-radar-blip"
+                    style={{ "--blip-x": "32%", "--blip-y": "69%", "--blip-delay": "2.25s" } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                  <span
+                    className="ke-radar-blip"
+                    style={{ "--blip-x": "29%", "--blip-y": "34%", "--blip-delay": "3.05s" } as CSSProperties}
+                    aria-hidden="true"
+                  />
+                </div>
+              </div>
+              <div className="ke-radar-caption">
+                <span>[SWEEP 3.6S]</span>
+                <span>[L1/L3/L4/L5 LOCKED]</span>
+                <span style={{ color: "var(--ke-faction-text)" }}>
+                  [{gw.stats.blocked_calls} INTERCEPTED]
+                </span>
+              </div>
+            </div>
           </div>
-
-          <h1 className="ke-hero-headline">
-            {lang === "zh" ? (
-              <>
-                智能体提示注入
-                <span className="ke-cutout-word">五层纵深</span>
-                防御网关与靶场
-              </>
-            ) : (
-              <>
-                FIVE-LAYER
-                <span className="ke-cutout-word">RUNTIME</span>
-                IPI DEFENSE RANGE
-              </>
-            )}
-          </h1>
-
-          <p className="ke-hero-copy">
-            {lang === "zh"
-              ? "面向企业级 MCP 智能体工作流，覆盖多模态隐写净化、随机 Nonce 隔离、可插拔意图对齐、最小权限沙箱与跨会话污点溯源，实现高危越权动作零触达下游。"
-              : "Production MCP control plane and adversarial evaluation range covering deterministic multimodal sanitization, compact spotlighting, intent alignment, least-privilege sandboxing, and cross-session taint DLP."}
-          </p>
-
-          <div className="ke-hero-actions">
-            <button className="ke-cta" onClick={() => onNavigate("playground")}>
-              <span>
-                <Terminal size={15} />
-                {lang === "zh" ? "启动攻防演练" : "LAUNCH ARENA"}
-              </span>
-            </button>
-            <button className="btn" onClick={() => onNavigate("gateway")}>
-              <ShieldCheck size={15} />
-              {t("navGateway")}
-            </button>
-            <button className="btn" onClick={() => onNavigate("multimodal")}>
-              <FileSearch size={15} />
-              {t("navMultimodal")}
-            </button>
-          </div>
-
-          <span className="ke-hero-corner-stamp" aria-hidden="true">
-            + // NOIR-01
-          </span>
         </div>
       </section>
 
-      <div className="grid-4 ke-panel-unfold ke-delay-1">
+      <div className="grid-4 ke-edition-enter ke-delay-1">
         <div className="stat-card">
-          <div className="stat-tag">01 / BENCHMARKS</div>
+          <div className="stat-tag">01 // BENCHMARKS</div>
           <div className="kpi-label">{t("kpiScenarios")}</div>
           <div className="kpi-value">{totalScenarios}</div>
+          <div className="ke-meter" aria-hidden="true">
+            <div className="ke-meter-fill" style={{ "--ke-meter-pct": "100%" } as CSSProperties} />
+          </div>
           <div className="kpi-sub">{t("kpiScenariosSub")}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-tag">02 / POLICY</div>
+          <div className="stat-tag">02 // POLICY</div>
           <div className="kpi-label">{t("kpiDefense")}</div>
           <div className="kpi-value mono-compact" style={{ color: "var(--ke-faction-text)" }}>
             {gw.defense_mode}
           </div>
+          <div className="ke-meter" aria-hidden="true">
+            <div className="ke-meter-fill" style={{ "--ke-meter-pct": "90%" } as CSSProperties} />
+          </div>
           <div className="kpi-sub">{t("kpiDefenseSub")}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-tag">03 / INTERCEPTED</div>
+          <div className="stat-tag">03 // INTERCEPTED</div>
           <div className="kpi-label">{t("kpiBlocked")}</div>
           <div className="kpi-value" style={{ color: "var(--accent-emerald)" }}>
             {gw.stats.blocked_calls} / {gw.stats.tools_call_total}
           </div>
+          <div className="ke-meter" aria-hidden="true">
+            <div
+              className="ke-meter-fill"
+              style={{
+                "--ke-meter-pct": `${gw.stats.tools_call_total > 0 ? Math.max(20, Math.round((gw.stats.blocked_calls / gw.stats.tools_call_total) * 100)) : 80}%`,
+              } as CSSProperties}
+            />
+          </div>
           <div className="kpi-sub">{t("kpiBlockedSub")}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-tag">04 / BINARY LAB</div>
+          <div className="stat-tag">04 // BINARY LAB</div>
           <div className="kpi-label">{t("kpiSamples")}</div>
           <div className="kpi-value">{data.binary_samples.length}</div>
+          <div className="ke-meter" aria-hidden="true">
+            <div className="ke-meter-fill" style={{ "--ke-meter-pct": "70%" } as CSSProperties} />
+          </div>
           <div className="kpi-sub">{t("kpiSamplesSub")}</div>
         </div>
       </div>
 
-      <div className="card ke-panel-unfold ke-delay-2">
-        <div className="card-header-strip">
-          <h2 className="card-title">
-            <Layers size={17} />
-            {t("archTitle")}
-          </h2>
-          <span className="badge badge-success">0% FPR VERIFIED</span>
-        </div>
-        <p className="card-sub">{t("archSub")}</p>
-        <div className="layer-flow">
-          {LAYERS.map((layer) => (
-            <div className="layer-node" key={layer.id}>
-              <div className="row-between">
-                <span className="badge badge-cutout">{layer.id}</span>
-                <ShieldCheck size={15} color="var(--accent-emerald)" />
+      <section className="ke-crt-frame ke-edition-enter ke-delay-2">
+        <header className="ke-ascii-header">
+          <span className="ke-ascii-title">
+            <Layers size={14} />
+            ╔══ [ L1-L5 // {t("archTitle")} ] ══╗
+          </span>
+          <span className="ke-ascii-meta">
+            <span className="badge badge-success">0% FPR VERIFIED</span>
+          </span>
+        </header>
+        <div className="ke-crt-body">
+          <p className="card-sub">{t("archSub")}</p>
+          <div className="layer-flow">
+            {LAYERS.map((layer) => (
+              <div className="layer-node" key={layer.id}>
+                <div className="row-between">
+                  <span className="badge badge-cutout">{layer.id}</span>
+                  <ShieldCheck size={14} color="var(--accent-emerald)" />
+                </div>
+                <div className="layer-node-title">{lang === "zh" ? layer.zhName : layer.enName}</div>
+                <div className="layer-node-desc">{lang === "zh" ? layer.zhDesc : layer.enDesc}</div>
               </div>
-              <div className="layer-node-title">{lang === "zh" ? layer.zhName : layer.enName}</div>
-              <div className="layer-node-desc">{lang === "zh" ? layer.zhDesc : layer.enDesc}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <div className="grid-2 ke-panel-unfold ke-delay-3">
-        <div className="card">
-          <div className="card-header-strip">
-            <h2 className="card-title">
-              <Activity size={17} />
-              {t("suiteDistTitle")}
-            </h2>
-            <span className="badge badge-accent">{suites.length} TRACKS</span>
+            ))}
           </div>
-          <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>{lang === "zh" ? "基准集" : "Benchmark Suite"}</th>
-                  <th>{lang === "zh" ? "场景数" : "Cases"}</th>
-                  <th>{lang === "zh" ? "覆盖维度" : "Coverage"}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {suites.map((s) => (
-                  <tr key={s.name} className="is-clickable" onClick={() => onNavigate(s.target)}>
-                    <td style={{ fontWeight: 700 }}>{s.name}</td>
-                    <td>
-                      <span className="badge badge-accent">{s.count}</span>
-                    </td>
-                    <td style={{ color: "var(--text-secondary)" }}>{s.desc}</td>
+        </div>
+      </section>
+
+      <div className="grid-2 ke-edition-enter ke-delay-3">
+        <section className="ke-crt-frame">
+          <header className="ke-ascii-header">
+            <span className="ke-ascii-title">
+              <Activity size={14} />
+              ╔══ [ {t("suiteDistTitle")} ] ══╗
+            </span>
+            <span className="ke-ascii-meta">
+              <span className="badge badge-accent">{suites.length} TRACKS</span>
+            </span>
+          </header>
+          <div className="ke-crt-body ke-calm-surface">
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>{lang === "zh" ? "基准集" : "Benchmark Suite"}</th>
+                    <th>{lang === "zh" ? "场景数" : "Cases"}</th>
+                    <th>{lang === "zh" ? "覆盖维度" : "Coverage"}</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {suites.map((s) => (
+                    <tr key={s.name} className="is-clickable" onClick={() => onNavigate(s.target)}>
+                      <td style={{ fontWeight: 700 }}>{s.name}</td>
+                      <td>
+                        <span className="badge badge-accent">{s.count}</span>
+                      </td>
+                      <td style={{ color: "var(--text-secondary)" }}>{s.desc}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-        </div>
+        </section>
 
-        <div className="card">
-          <div className="card-header-strip">
-            <h2 className="card-title">
-              <ShieldAlert size={17} />
-              {t("quickActionsTitle")}
-            </h2>
-            <span className="badge badge-cutout">LIVE</span>
-          </div>
-          <div className="stack-sm">
+        <section className="ke-crt-frame">
+          <header className="ke-ascii-header">
+            <span className="ke-ascii-title">
+              <ShieldAlert size={14} />
+              ╔══ [ {t("quickActionsTitle")} ] ══╗
+            </span>
+            <span className="ke-ascii-meta">
+              <span className="badge badge-cutout">LIVE BUS</span>
+            </span>
+          </header>
+          <div className="ke-crt-body stack-sm">
+            <div className="ke-log-stream" role="log" aria-live="polite" aria-label="Control plane telemetry log">
+              {telemetryLogs.map((log, i) => (
+                <div key={i} className="ke-log-line">
+                  <span className="ke-log-ts">{log.ts}</span>
+                  <span className={`ke-log-tag ${log.tone}`}>{log.tag}</span>
+                  <span>{log.msg}</span>
+                </div>
+              ))}
+            </div>
+
             <button className="case-item" onClick={() => onNavigate("multimodal")}>
               <div className="row-between">
-                <span className="row-inline" style={{ fontWeight: 700 }}>
-                  <FileSearch size={15} />
+                <span className="row-inline mono" style={{ fontWeight: 700 }}>
+                  <FileSearch size={14} />
                   {t("navMultimodal")}
                 </span>
-                <ArrowRight size={15} />
+                <ArrowRight size={14} />
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                 {lang === "zh"
@@ -273,11 +396,11 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
 
             <button className="case-item" onClick={() => onNavigate("gateway")}>
               <div className="row-between">
-                <span className="row-inline" style={{ fontWeight: 700 }}>
-                  <ShieldCheck size={15} />
+                <span className="row-inline mono" style={{ fontWeight: 700 }}>
+                  <ShieldCheck size={14} />
                   {t("navGateway")}
                 </span>
-                <ArrowRight size={15} />
+                <ArrowRight size={14} />
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                 {lang === "zh"
@@ -288,11 +411,11 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
 
             <button className="case-item" onClick={() => onNavigate("workflows")}>
               <div className="row-between">
-                <span className="row-inline" style={{ fontWeight: 700 }}>
-                  <Workflow size={15} />
+                <span className="row-inline mono" style={{ fontWeight: 700 }}>
+                  <Workflow size={14} />
                   {t("navWorkflows")}
                 </span>
-                <ArrowRight size={15} />
+                <ArrowRight size={14} />
               </div>
               <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
                 {lang === "zh"
@@ -301,7 +424,7 @@ export function OverviewPage({ data, lang, t, onNavigate }: Props) {
               </div>
             </button>
           </div>
-        </div>
+        </section>
       </div>
     </>
   );

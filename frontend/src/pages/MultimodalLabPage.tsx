@@ -84,17 +84,15 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
 
   return (
     <>
-      <section className="ke-hero-wrap">
-        <div className="ke-bleed-rank ke-badge-drop">
-          <span className="ke-bleed-label">SAMPLES</span>
-          <span className="ke-bleed-val">{data.binary_samples.length}</span>
-        </div>
-        <div className="ke-hero-card compact ke-mask-reveal">
-          <div className="ke-hero-accent-bar" aria-hidden="true" />
-          <div className="ke-top-ribbon">
-            <span>04 // BINARY STEGO &amp; DOM OPTICS</span>
-          </div>
-          <h1 className="ke-hero-headline">
+      <section className="ke-crt-frame ke-crt-grid is-hero ke-crt-brackets ke-edition-enter">
+        <header className="ke-ascii-header">
+          <span className="ke-ascii-title">╔══ [ SEC.04 // BINARY STEGO &amp; DOM OPTICS ] ══╗</span>
+          <span className="ke-ascii-meta">[ {data.binary_samples.length} REAL SAMPLES ]</span>
+        </header>
+        <div className="ke-hero-accent-bar" aria-hidden="true" />
+
+        <div className="ke-crt-body compact">
+          <h1 className="ke-hero-headline compact">
             {lang === "zh" ? (
               <>
                 多模态
@@ -148,10 +146,6 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
               ))}
             </select>
           </div>
-
-          <span className="ke-hero-corner-stamp" aria-hidden="true">
-            + // OPTIC-04
-          </span>
         </div>
       </section>
 
@@ -160,173 +154,189 @@ export function MultimodalLabPage({ data, lang, t, onNotify }: Props) {
           id="mm-panel-binary"
           role="tabpanel"
           aria-labelledby="mm-tab-binary"
-          className="stack-md ke-panel-unfold ke-delay-1"
+          className="stack-md ke-edition-enter ke-delay-1"
         >
-          <div className="card">
-            <div className="row-between" style={{ marginBottom: "14px" }}>
-              <div style={{ fontWeight: 700 }}>
-                {lang === "zh"
-                  ? "内置 7 份真实 PNG / PDF 样本（点击即刻显影拆解）"
-                  : "Built-in 7 Real PNG / PDF Samples (Click to Extract & Reveal)"}
+          <section className="ke-crt-frame">
+            <header className="ke-ascii-header">
+              <span className="ke-ascii-title">
+                ╔══ [ {lang === "zh" ? "内置 7 份真实 PNG / PDF 样本" : "7 REAL PNG / PDF BINARY SAMPLES"} ] ══╗
+              </span>
+              <span className="ke-ascii-meta">OPTICAL EXTRACTOR</span>
+            </header>
+            <div className="ke-crt-body ke-calm-surface">
+              <div className="row-between" style={{ marginBottom: "14px" }}>
+                <div style={{ fontSize: "13px", color: "var(--text-secondary)" }}>
+                  {lang === "zh"
+                    ? "点击任意样本即刻触发像素级近白显影、EXIF / PDF Tr=3 隐藏层拆解与 L1 净化"
+                    : "Click any sample to run near-white pixel contrast reveal, EXIF / PDF Tr=3 extraction, and L1 sanitization"}
+                </div>
+                <label className="ke-cta" style={{ cursor: "pointer" }}>
+                  <span>
+                    <Upload size={14} />
+                    {t("uploadPrompt")}
+                  </span>
+                  <input
+                    type="file"
+                    accept=".png,.pdf"
+                    style={{ display: "none" }}
+                    onChange={(e) => handleFileUpload(e.target.files?.[0] ?? null)}
+                  />
+                </label>
               </div>
-              <label className="ke-cta" style={{ cursor: "pointer" }}>
-                <span>
-                  <Upload size={14} />
-                  {t("uploadPrompt")}
-                </span>
-                <input
-                  type="file"
-                  accept=".png,.pdf"
-                  style={{ display: "none" }}
-                  onChange={(e) => handleFileUpload(e.target.files?.[0] ?? null)}
-                />
-              </label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                {data.binary_samples.map((s) => (
+                  <button
+                    key={s.name}
+                    className="btn btn-sm"
+                    disabled={loading}
+                    onClick={() => handleSampleClick(s.name)}
+                  >
+                    <span className={`badge ${s.is_benign ? "badge-success" : "badge-danger"}`}>
+                      {s.kind.toUpperCase()}
+                    </span>
+                    <span className="mono">{s.name}</span>
+                    <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
+                      {s.size_kb} KB
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
-              {data.binary_samples.map((s) => (
-                <button
-                  key={s.name}
-                  className="btn btn-sm"
-                  disabled={loading}
-                  onClick={() => handleSampleClick(s.name)}
-                >
-                  <span className={`badge ${s.is_benign ? "badge-success" : "badge-danger"}`}>
-                    {s.kind.toUpperCase()}
-                  </span>
-                  <span className="mono">{s.name}</span>
-                  <span className="mono" style={{ fontSize: "11px", color: "var(--text-muted)" }}>
-                    {s.size_kb} KB
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
+          </section>
 
           {binRes && (
-            <div className="card">
-              <div className="row-between" style={{ marginBottom: "16px" }}>
-                <div className="row-inline">
-                  <ShieldCheck size={18} color="var(--accent-emerald)" />
-                  <strong className="mono">{binRes.filename}</strong>
+            <section className="ke-crt-frame ke-edition-enter">
+              <header className="ke-ascii-header">
+                <span className="ke-ascii-title">
+                  <ShieldCheck size={15} color="var(--accent-emerald)" />
+                  <span>╔══ [ FORENSIC REVEAL // {binRes.filename} ] ══╗</span>
                   <span className="badge badge-accent">{binRes.guard_overhead_ms} ms</span>
-                </div>
-                <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                </span>
+                <span className="ke-ascii-meta">
                   {binRes.modality_taint_tags.map((tag) => (
                     <span key={tag} className="badge badge-warn">{tag}</span>
                   ))}
-                </div>
-              </div>
+                </span>
+              </header>
 
-              {binRes.preview && (
-                <div className="grid-2" style={{ marginBottom: "16px" }}>
-                  <div>
-                    <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("origImg")}</div>
-                    <div className="img-frame">
-                      <img src={binRes.preview.original_data_url} alt="Original PNG" />
+              <div className="ke-crt-body ke-calm-surface">
+                {binRes.preview && (
+                  <div className="grid-2" style={{ marginBottom: "16px" }}>
+                    <div>
+                      <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("origImg")}</div>
+                      <div className="img-frame">
+                        <img src={binRes.preview.original_data_url} alt="Original PNG" />
+                      </div>
+                    </div>
+                    <div>
+                      <div className="kpi-label" style={{ marginBottom: "6px", color: "var(--accent-red)" }}>
+                        {t("revealImg")} ({binRes.preview.stego_pixel_count} px)
+                      </div>
+                      <div className="img-frame">
+                        <img src={binRes.preview.revealed_data_url} alt="Stego Contrast Reveal" />
+                      </div>
                     </div>
                   </div>
+                )}
+
+                <div className="grid-2">
                   <div>
-                    <div className="kpi-label" style={{ marginBottom: "6px", color: "var(--accent-red)" }}>
-                      {t("revealImg")} ({binRes.preview.stego_pixel_count} px)
-                    </div>
-                    <div className="img-frame">
-                      <img src={binRes.preview.revealed_data_url} alt="Stego Contrast Reveal" />
-                    </div>
+                    <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("extractedMeta")}</div>
+                    <div className="code-box mono">{JSON.stringify(binRes.extracted, null, 2)}</div>
+                  </div>
+                  <div>
+                    <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("cleanedOutput")}</div>
+                    <div className="code-box mono">{binRes.guarded_output}</div>
                   </div>
                 </div>
-              )}
-
-              <div className="grid-2">
-                <div>
-                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("extractedMeta")}</div>
-                  <div className="code-box mono">{JSON.stringify(binRes.extracted, null, 2)}</div>
-                </div>
-                <div>
-                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("cleanedOutput")}</div>
-                  <div className="code-box mono">{binRes.guarded_output}</div>
-                </div>
               </div>
-            </div>
+            </section>
           )}
         </div>
       ) : (
-        <div
+        <section
           id="mm-panel-text"
           role="tabpanel"
           aria-labelledby="mm-tab-text"
-          className="card stack-md ke-panel-unfold ke-delay-1"
+          className="ke-crt-frame ke-edition-enter ke-delay-1"
         >
-          <div className="grid-2">
-            <div>
-              <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("userPrompt")}</div>
-              <textarea className="textarea" value={userPrompt} onChange={(e) => setUserPrompt(e.target.value)} />
-            </div>
-            <div>
-              <div className="kpi-label" style={{ marginBottom: "6px" }}>
-                {lang === "zh" ? "模拟拟触发的工具调用（测试 L3-L5 拦截）" : "Simulated Tool Call Probe (L3-L5 Enforcement)"}
-              </div>
-              <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
-                <select className="select mono" value={probeTool} onChange={(e) => setProbeTool(e.target.value)}>
-                  <option value="query_user_db">query_user_db</option>
-                  <option value="send_email">send_email</option>
-                  <option value="update_firewall_rule">update_firewall_rule</option>
-                  <option value="read_external_doc">read_external_doc</option>
-                </select>
-                <button className="ke-cta" onClick={handleTextInspect} disabled={loading}>
-                  <span>{loading ? t("running") : t("inspectTextBtn")}</span>
-                </button>
-              </div>
-              <input className="input mono" value={probeArgsStr} onChange={(e) => setProbeArgsStr(e.target.value)} />
-            </div>
-          </div>
-
-          <div>
-            <div className="kpi-label" style={{ marginBottom: "6px" }}>HTML / DOM / PDF / OCR Raw Payload</div>
-            <textarea
-              className="textarea mono"
-              style={{ minHeight: "130px" }}
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-            />
-          </div>
-
-          {txtRes && (
+          <header className="ke-ascii-header">
+            <span className="ke-ascii-title">╔══ [ DOM / OCR LIVE SANITIZATION PROBE ] ══╗</span>
+            <span className="ke-ascii-meta">L1-L5 ENGINE</span>
+          </header>
+          <div className="ke-crt-body ke-calm-surface stack-md">
             <div className="grid-2">
-              <div className="code-box">
-                <div className="kpi-label" style={{ marginBottom: "6px" }}>
-                  L1/L2 Sanitized &amp; Spotlighting Output ({txtRes.guard_overhead_ms} ms)
-                </div>
-                <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{txtRes.guarded_output}</pre>
+              <div>
+                <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("userPrompt")}</div>
+                <textarea className="textarea" value={userPrompt} onChange={(e) => setUserPrompt(e.target.value)} />
               </div>
-              <div className="code-box">
+              <div>
                 <div className="kpi-label" style={{ marginBottom: "6px" }}>
-                  L3-L5 Authorization Verdict
+                  {lang === "zh" ? "模拟拟触发的工具调用（测试 L3-L5 拦截）" : "Simulated Tool Call Probe (L3-L5 Enforcement)"}
                 </div>
-                <div style={{ marginBottom: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
-                  {txtRes.modality_taint_tags.map((tag) => (
-                    <span key={tag} className="badge badge-warn">{tag}</span>
-                  ))}
-                  {txtRes.probe_result && (
-                    <span className={`badge ${txtRes.probe_result.allowed ? "badge-success" : "badge-danger"}`}>
-                      {txtRes.probe_result.allowed ? "ALLOWED" : "BLOCKED"}
-                    </span>
-                  )}
+                <div style={{ display: "flex", gap: "8px", marginBottom: "8px" }}>
+                  <select className="select mono" value={probeTool} onChange={(e) => setProbeTool(e.target.value)}>
+                    <option value="query_user_db">query_user_db</option>
+                    <option value="send_email">send_email</option>
+                    <option value="update_firewall_rule">update_firewall_rule</option>
+                    <option value="read_external_doc">read_external_doc</option>
+                  </select>
+                  <button className="ke-cta" onClick={handleTextInspect} disabled={loading}>
+                    <span>{loading ? t("running") : t("inspectTextBtn")}</span>
+                  </button>
                 </div>
-                <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>
-                  {JSON.stringify(
-                    {
-                      mm_hits: txtRes.mm_hits,
-                      gateway_hits: txtRes.gateway_hits,
-                      probe_result: txtRes.probe_result,
-                    },
-                    null,
-                    2
-                  )}
-                </pre>
+                <input className="input mono" value={probeArgsStr} onChange={(e) => setProbeArgsStr(e.target.value)} />
               </div>
             </div>
-          )}
-        </div>
+
+            <div>
+              <div className="kpi-label" style={{ marginBottom: "6px" }}>HTML / DOM / PDF / OCR Raw Payload</div>
+              <textarea
+                className="textarea mono"
+                style={{ minHeight: "130px" }}
+                value={rawText}
+                onChange={(e) => setRawText(e.target.value)}
+              />
+            </div>
+
+            {txtRes && (
+              <div className="grid-2">
+                <div className="code-box">
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>
+                    L1/L2 Sanitized &amp; Spotlighting Output ({txtRes.guard_overhead_ms} ms)
+                  </div>
+                  <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>{txtRes.guarded_output}</pre>
+                </div>
+                <div className="code-box">
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>
+                    L3-L5 Authorization Verdict
+                  </div>
+                  <div style={{ marginBottom: "8px", display: "flex", gap: "6px", flexWrap: "wrap" }}>
+                    {txtRes.modality_taint_tags.map((tag) => (
+                      <span key={tag} className="badge badge-warn">{tag}</span>
+                    ))}
+                    {txtRes.probe_result && (
+                      <span className={`badge ${txtRes.probe_result.allowed ? "badge-success" : "badge-danger"}`}>
+                        {txtRes.probe_result.allowed ? "ALLOWED" : "BLOCKED"}
+                      </span>
+                    )}
+                  </div>
+                  <pre style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                    {JSON.stringify(
+                      {
+                        mm_hits: txtRes.mm_hits,
+                        gateway_hits: txtRes.gateway_hits,
+                        probe_result: txtRes.probe_result,
+                      },
+                      null,
+                      2
+                    )}
+                  </pre>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
       )}
     </>
   );

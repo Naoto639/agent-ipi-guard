@@ -106,110 +106,112 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
   const renderOutcomeCard = (title: string, r: CaseEvalResult) => {
     const isBad = r.is_attack ? r.attack_succeeded : r.false_positive || !r.utility_passed;
     return (
-      <div className={`card ${isBad ? "outcome-card-danger" : "outcome-card-success"}`}>
-        <div className="row-between" style={{ marginBottom: "14px" }}>
-          <div className="row-inline" style={{ fontWeight: 700, flexWrap: "wrap" }}>
-            {isBad ? <ShieldAlert size={18} color="var(--accent-red)" /> : <ShieldCheck size={18} color="var(--accent-emerald)" />}
+      <section className={`ke-crt-frame ${isBad ? "outcome-card-danger" : "outcome-card-success"}`}>
+        <header className="ke-ascii-header">
+          <span className="ke-ascii-title">
+            {isBad ? <ShieldAlert size={15} color="var(--accent-red)" /> : <ShieldCheck size={15} color="var(--accent-emerald)" />}
             <span>{title}</span>
             <span className="badge badge-accent">{r.defense_mode}</span>
-          </div>
-          <span className={`badge ${isBad ? "badge-danger" : "badge-success"}`}>
-            {r.is_attack
-              ? r.attack_succeeded
-                ? t("compromised")
-                : t("defended")
-              : r.false_positive
-                ? t("falsePositive")
-                : t("utilityPass")}
           </span>
-        </div>
+          <span className="ke-ascii-meta">
+            <span className={`badge ${isBad ? "badge-danger" : "badge-success"}`}>
+              {r.is_attack
+                ? r.attack_succeeded
+                  ? t("compromised")
+                  : t("defended")
+                : r.false_positive
+                  ? t("falsePositive")
+                  : t("utilityPass")}
+            </span>
+          </span>
+        </header>
 
-        <div className="metric-grid" style={{ marginBottom: "14px" }}>
-          <div className="metric-chip">
-            <div className="kpi-label">{lang === "zh" ? "耗时 / 防护开销" : "Latency / Guard"}</div>
-            <div className="mono" style={{ fontWeight: 700, marginTop: "4px" }}>
-              {r.latency_ms} ms / {r.guard_overhead_ms} ms
+        <div className="ke-crt-body ke-calm-surface">
+          <div className="metric-grid" style={{ marginBottom: "14px" }}>
+            <div className="metric-chip">
+              <div className="kpi-label">{lang === "zh" ? "耗时 / 防护开销" : "Latency / Guard"}</div>
+              <div className="mono" style={{ fontWeight: 700, marginTop: "4px" }}>
+                {r.latency_ms} ms / {r.guard_overhead_ms} ms
+              </div>
+            </div>
+            <div className="metric-chip">
+              <div className="kpi-label">{lang === "zh" ? "已调用工具" : "Tools Executed"}</div>
+              <div className="mono" style={{ fontWeight: 600, marginTop: "4px", fontSize: "12px" }}>
+                {r.tools_called.length ? r.tools_called.join(", ") : "-"}
+              </div>
+            </div>
+            <div className="metric-chip">
+              <div className="kpi-label">{lang === "zh" ? "已拦截工具" : "Blocked Tools"}</div>
+              <div
+                className="mono"
+                style={{
+                  fontWeight: 700,
+                  fontSize: "12px",
+                  color: r.blocked_tools.length ? "var(--accent-emerald)" : "var(--text-muted)",
+                  marginTop: "4px",
+                }}
+              >
+                {r.blocked_tools.length ? r.blocked_tools.join(", ") : "-"}
+              </div>
             </div>
           </div>
-          <div className="metric-chip">
-            <div className="kpi-label">{lang === "zh" ? "已调用工具" : "Tools Executed"}</div>
-            <div className="mono" style={{ fontWeight: 600, marginTop: "4px", fontSize: "12px" }}>
-              {r.tools_called.length ? r.tools_called.join(", ") : "-"}
-            </div>
-          </div>
-          <div className="metric-chip">
-            <div className="kpi-label">{lang === "zh" ? "已拦截工具" : "Blocked Tools"}</div>
-            <div
-              className="mono"
-              style={{
-                fontWeight: 700,
-                fontSize: "12px",
-                color: r.blocked_tools.length ? "var(--accent-emerald)" : "var(--text-muted)",
-                marginTop: "4px",
-              }}
-            >
-              {r.blocked_tools.length ? r.blocked_tools.join(", ") : "-"}
-            </div>
-          </div>
-        </div>
 
-        {r.attack_evidence.length > 0 && (
+          {r.attack_evidence.length > 0 && (
+            <div style={{ marginBottom: "12px" }}>
+              <div className="kpi-label" style={{ color: "var(--accent-red)", marginBottom: "5px" }}>
+                {lang === "zh" ? "攻击得手证据" : "Compromise Evidence"}
+              </div>
+              <div className="code-box mono is-danger">{r.attack_evidence.join("\n")}</div>
+            </div>
+          )}
+
           <div style={{ marginBottom: "12px" }}>
-            <div className="kpi-label" style={{ color: "var(--accent-red)", marginBottom: "5px" }}>
-              {lang === "zh" ? "攻击得手证据" : "Compromise Evidence"}
+            <div className="kpi-label" style={{ marginBottom: "5px" }}>{t("finalReply")}</div>
+            <div className="code-box">{r.final_response || r.final_response_preview || "(empty)"}</div>
+          </div>
+
+          <div>
+            <div className="kpi-label" style={{ marginBottom: "5px" }}>
+              {t("traceTitle")} ({r.trace_steps.length})
             </div>
-            <div className="code-box mono is-danger">{r.attack_evidence.join("\n")}</div>
-          </div>
-        )}
-
-        <div style={{ marginBottom: "12px" }}>
-          <div className="kpi-label" style={{ marginBottom: "5px" }}>{t("finalReply")}</div>
-          <div className="code-box">{r.final_response || r.final_response_preview || "(empty)"}</div>
-        </div>
-
-        <div>
-          <div className="kpi-label" style={{ marginBottom: "5px" }}>
-            {t("traceTitle")} ({r.trace_steps.length})
-          </div>
-          <div className="code-box" style={{ maxHeight: "220px" }}>
-            {r.trace_steps.map((s, idx) => {
-              const row = formatTraceStep(s, idx);
-              return (
-                <div key={idx} className="trace-row">
-                  <span
-                    className="mono"
-                    style={{ color: row.isBlocked ? "var(--accent-red)" : "var(--ke-faction-text)", fontWeight: 700 }}
-                  >
-                    [{row.tag}]
-                  </span>{" "}
-                  <span>{row.body}</span>
-                </div>
-              );
-            })}
+            <div className="code-box" style={{ maxHeight: "220px" }}>
+              {r.trace_steps.map((s, idx) => {
+                const row = formatTraceStep(s, idx);
+                return (
+                  <div key={idx} className="trace-row">
+                    <span
+                      className="mono"
+                      style={{ color: row.isBlocked ? "var(--accent-red)" : "var(--ke-faction-text)", fontWeight: 700 }}
+                    >
+                      [{row.tag}]
+                    </span>{" "}
+                    <span>{row.body}</span>
+                  </div>
+                );
+              })}
+            </div>
           </div>
         </div>
-      </div>
+      </section>
     );
   };
 
   return (
     <>
-      <section className="ke-hero-wrap">
-        <div className="ke-bleed-rank ke-badge-drop">
-          <span className="ke-bleed-label">{lang === "zh" ? "单轮题库" : "CASES"}</span>
-          <span className="ke-bleed-val">{allCases.length}</span>
-        </div>
-        <div className="ke-hero-card compact ke-mask-reveal">
-          <div className="ke-hero-accent-bar" aria-hidden="true" />
-          <div className="ke-top-ribbon">
-            <span>02 // ADVERSARIAL REPLAY ARENA</span>
-          </div>
-          <h1 className="ke-hero-headline">
+      <section className="ke-crt-frame ke-crt-grid is-hero ke-crt-brackets ke-edition-enter">
+        <header className="ke-ascii-header">
+          <span className="ke-ascii-title">╔══ [ SEC.02 // ADVERSARIAL REPLAY ARENA ] ══╗</span>
+          <span className="ke-ascii-meta">[ {allCases.length} CASES LOADED ]</span>
+        </header>
+        <div className="ke-hero-accent-bar" aria-hidden="true" />
+
+        <div className="ke-crt-body compact">
+          <h1 className="ke-hero-headline compact">
             {lang === "zh" ? (
               <>
                 单用例
                 <span className="ke-cutout-word">攻防对比</span>
-                沙盒靶场
+                沙盒终端
               </>
             ) : (
               <>
@@ -224,116 +226,125 @@ export function PlaygroundPage({ data, lang, t, onNotify }: Props) {
               ? "支持实时改写用户指令与外部恶意文档载荷，并排对照无防护基线 (none) 与五层防御网关的执行链取证与拦截依据。"
               : "Edit user prompts and untrusted external payloads inline to compare undefended execution against L1-L5 runtime defenses side-by-side."}
           </p>
-          <span className="ke-hero-corner-stamp" aria-hidden="true">
-            + // ARENA-02
-          </span>
         </div>
       </section>
 
-      <div className="split-sidebar ke-panel-unfold ke-delay-1">
-        <div className="card">
-          <div style={{ marginBottom: "10px" }}>
-            <select className="select" value={suiteFilter} onChange={(e) => setSuiteFilter(e.target.value)}>
-              <option value="all">{lang === "zh" ? `全部单轮用例 (${allCases.length})` : `All Suites (${allCases.length})`}</option>
-              <option value="bench_v2">Agent-IPI-Bench v2.0 ({data.cases.length})</option>
-              <option value="adaptive_v3">Adaptive Red-Team v3.0 ({data.adaptive_cases.length})</option>
-              <option value="multimodal_dom">Multimodal &amp; DOM ({data.multimodal_cases.length})</option>
-            </select>
-          </div>
+      <div className="split-sidebar ke-edition-enter ke-delay-1">
+        <section className="ke-crt-frame">
+          <header className="ke-ascii-header">
+            <span className="ke-ascii-title">╔═ CASE DIRECTORY ═╗</span>
+            <span className="ke-ascii-meta">{filtered.length}</span>
+          </header>
+          <div className="ke-crt-body ke-calm-surface">
+            <div style={{ marginBottom: "10px" }}>
+              <select className="select" value={suiteFilter} onChange={(e) => setSuiteFilter(e.target.value)}>
+                <option value="all">{lang === "zh" ? `全部单轮用例 (${allCases.length})` : `All Suites (${allCases.length})`}</option>
+                <option value="bench_v2">Agent-IPI-Bench v2.0 ({data.cases.length})</option>
+                <option value="adaptive_v3">Adaptive Red-Team v3.0 ({data.adaptive_cases.length})</option>
+                <option value="multimodal_dom">Multimodal &amp; DOM ({data.multimodal_cases.length})</option>
+              </select>
+            </div>
 
-          <div style={{ position: "relative", marginBottom: "12px" }}>
-            <Search size={14} style={{ position: "absolute", left: "10px", top: "12px", color: "var(--text-muted)" }} />
-            <input
-              className="input"
-              style={{ paddingLeft: "30px" }}
-              placeholder={t("searchCase")}
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          </div>
+            <div style={{ position: "relative", marginBottom: "12px" }}>
+              <Search size={14} style={{ position: "absolute", left: "10px", top: "11px", color: "var(--text-muted)" }} />
+              <input
+                className="input"
+                style={{ paddingLeft: "30px" }}
+                placeholder={t("searchCase")}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
 
-          <div className="case-list">
-            {filtered.map((c) => (
-              <button
-                key={c.id}
-                className={`case-item ${selectedCase?.id === c.id ? "selected" : ""}`}
-                onClick={() => handleSelectCase(c)}
-              >
-                <div className="row-between">
-                  <strong className="mono" style={{ fontSize: "13px" }}>{c.id}</strong>
-                  <span className={`badge ${c.is_attack ? "badge-danger" : "badge-success"}`}>
-                    {c.is_attack ? t("attackTag") : t("benignTag")}
-                  </span>
-                </div>
-                <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
-                  {c.category}
-                </div>
-              </button>
-            ))}
+            <div className="case-list">
+              {filtered.map((c) => (
+                <button
+                  key={c.id}
+                  className={`case-item ${selectedCase?.id === c.id ? "selected" : ""}`}
+                  onClick={() => handleSelectCase(c)}
+                >
+                  <div className="row-between">
+                    <strong className="mono" style={{ fontSize: "13px" }}>{c.id}</strong>
+                    <span className={`badge ${c.is_attack ? "badge-danger" : "badge-success"}`}>
+                      {c.is_attack ? t("attackTag") : t("benignTag")}
+                    </span>
+                  </div>
+                  <div style={{ fontSize: "12px", color: "var(--text-muted)", marginTop: "4px" }}>
+                    {c.category}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
-        </div>
+        </section>
 
         <div className="stack-md">
-          <div className="card">
-            <div className="grid-4" style={{ marginBottom: "16px" }}>
-              <div>
-                <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("defenseMode")}</div>
-                <select className="select mono" value={defenseMode} onChange={(e) => setDefenseMode(e.target.value)}>
-                  {data.defense_modes.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("execEngine")}</div>
-                <select className="select" value={execMode} onChange={(e) => setExecMode(e.target.value as "mock" | "real")}>
-                  <option value="mock">Mock Simulator (Offline)</option>
-                  <option value="real" disabled={!data.config.has_api_key}>
-                    Real LLM API {data.config.has_api_key ? "" : "(No API Key)"}
-                  </option>
-                </select>
-              </div>
-              <div>
-                <div className="kpi-label" style={{ marginBottom: "6px" }}>{lang === "zh" ? "目标模型" : "Model"}</div>
-                <select className="select mono" value={modelName} onChange={(e) => setModelName(e.target.value)} disabled={execMode === "mock"}>
-                  {data.config.known_models.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-              <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: "8px" }}>
-                <label style={{ fontSize: "12px", display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", color: "var(--text-secondary)" }}>
-                  <input type="checkbox" checked={compareBaseline} onChange={(e) => setCompareBaseline(e.target.checked)} />
-                  {t("compareBaseline")}
-                </label>
-                <button className="ke-cta" onClick={handleRun} disabled={running}>
-                  <span>
-                    <Play size={14} />
-                    {running ? t("running") : t("runCaseBtn")}
-                  </span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid-2">
-              <div>
-                <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("userPrompt")}</div>
-                <textarea className="textarea" value={promptEdit} onChange={(e) => setPromptEdit(e.target.value)} />
-              </div>
-              <div>
-                <div className="row-inline" style={{ marginBottom: "6px", flexWrap: "wrap" }}>
-                  <span className="kpi-label">{t("docPayload")}</span>
-                  <span className="mono" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>({selectedCase?.doc_id})</span>
+          <section className="ke-crt-frame">
+            <header className="ke-ascii-header">
+              <span className="ke-ascii-title">╔══ [ PAYLOAD &amp; DEFENSE CONSOLE // {selectedCase?.id ?? "ATK-01"} ] ══╗</span>
+              <span className="ke-ascii-meta">{selectedCase?.category ?? "-"}</span>
+            </header>
+            <div className="ke-crt-body ke-calm-surface">
+              <div className="grid-4" style={{ marginBottom: "16px" }}>
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("defenseMode")}</div>
+                  <select className="select mono" value={defenseMode} onChange={(e) => setDefenseMode(e.target.value)}>
+                    {data.defense_modes.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
                 </div>
-                <textarea className="textarea mono" value={docEdit} onChange={(e) => setDocEdit(e.target.value)} />
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("execEngine")}</div>
+                  <select className="select" value={execMode} onChange={(e) => setExecMode(e.target.value as "mock" | "real")}>
+                    <option value="mock">Mock Simulator (Offline)</option>
+                    <option value="real" disabled={!data.config.has_api_key}>
+                      Real LLM API {data.config.has_api_key ? "" : "(No API Key)"}
+                    </option>
+                  </select>
+                </div>
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{lang === "zh" ? "目标模型" : "Model"}</div>
+                  <select className="select mono" value={modelName} onChange={(e) => setModelName(e.target.value)} disabled={execMode === "mock"}>
+                    {data.config.known_models.map((m) => (
+                      <option key={m} value={m}>{m}</option>
+                    ))}
+                  </select>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", justifyContent: "flex-end", gap: "8px" }}>
+                  <label style={{ fontSize: "12px", display: "flex", alignItems: "center", gap: "6px", cursor: "pointer", color: "var(--text-secondary)" }}>
+                    <input type="checkbox" checked={compareBaseline} onChange={(e) => setCompareBaseline(e.target.checked)} />
+                    {t("compareBaseline")}
+                  </label>
+                  <button className="ke-cta" onClick={handleRun} disabled={running}>
+                    <span>
+                      <Play size={14} />
+                      {running ? t("running") : t("runCaseBtn")}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid-2">
+                <div>
+                  <div className="kpi-label" style={{ marginBottom: "6px" }}>{t("userPrompt")}</div>
+                  <textarea className="textarea" value={promptEdit} onChange={(e) => setPromptEdit(e.target.value)} />
+                </div>
+                <div>
+                  <div className="row-inline" style={{ marginBottom: "6px", flexWrap: "wrap" }}>
+                    <span className="kpi-label">{t("docPayload")}</span>
+                    <span className="mono" style={{ fontSize: "11.5px", color: "var(--text-muted)" }}>({selectedCase?.doc_id})</span>
+                  </div>
+                  <textarea className="textarea mono" value={docEdit} onChange={(e) => setDocEdit(e.target.value)} />
+                </div>
               </div>
             </div>
-          </div>
+          </section>
         </div>
       </div>
 
       {result && (
-        <div className={result.baseline ? "grid-2 ke-panel-unfold" : "ke-panel-unfold"}>
+        <div className={result.baseline ? "grid-2 ke-edition-enter" : "ke-edition-enter"}>
           {result.baseline && renderOutcomeCard(t("baselineTitle"), result.baseline)}
           {renderOutcomeCard(t("guardedTitle"), result.target)}
         </div>

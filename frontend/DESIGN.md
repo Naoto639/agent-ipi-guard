@@ -2,30 +2,31 @@
 
 ## System Profile
 
-- **Design Language**: Kinetic Editorial UI v2 ("Camera-Pivot Razor Shell, Calm Workspace")
-- **Locked Primary Color World**: `red-black` (Crimson Noir / 锋芒剪报) — dedicated matte-black and crimson angular stage planes, corner halftone fade, 4-point razor geometric star nav cursor, crimson editorial top slash bar, stark cutout punch-out keyword, and `+ // NOIR` registration crop marks.
-- **Theme Support**: Default `dark` with live `dark` / `light` toggle (both WCAG 2.1 AA `>= 4.5:1` mathematically verified, including semantic accents over alpha-composited badge tints).
-- **Intensity**: `L2` (Camera-Pivot Razor Shell, Calm Workspace).
+- **Design Language**: Kinetic Editorial UI v5 ("7 Visual Media Paradigms: Razor Shell, Calm Workspace")
+- **Locked Visual Media Edition**: `green` (Phosphor CRT / Military Green Phosphor Oscilloscope & Live Threat Radar Mainframe)
+- **Native Polarity**: `data-theme="dark"` (`#030C08` darkroom phosphor CRT canvas + `#00D68F` / `#5CFFC6` phosphor signals + subtle horizontal scanlines and curved screen vignette), with full live `light` toggle (`#EDF6F1` crisp emerald laboratory plotter paper with `--ke-phosphor-glow: none`). Both modes are mathematically verified at WCAG 2.1 AA (`>= 4.5:1`) via `audit_ui.mjs --strict`.
+- **Typography**: `Chakra Petch` (tactical angular display) + `JetBrains Mono` (tabular telemetry, ASCII framing, code) + `Space Grotesk` + `Noto Sans SC` (clean upright CJK pairing, zero italic/serif dilution).
+
+## Visual Media Primitives
+
+1. **Cardless ASCII Wireframe CRT Terminals (`.ke-crt-frame` + `.ke-ascii-header`)**: Razor `0px` phosphor wireframe chassis topped with single-line ASCII double-line title headers (`╔══ [ SEC.01 // ... ] ══╗`), graduated `9px` oscilloscope step rulers (`.ke-hero-accent-bar`), and 4 inset L-targeting brackets (`┌ ┐ └ ┘`) without `clip-path` shadow clipping.
+2. **Hero-Scale Live Phosphor Threat Radar (`.ke-radar-scope`)**: Dedicated `236px` circular polar oscilloscope on the Overview hero featuring concentric range rings, orthogonal and 45deg crosshairs, rotating `3.6s` conic sweep sector, 4 sweep-synced pulsing layer contacts (`.ke-radar-blip`), and 4-way azimuth bearings (`000° N / 090° E / 180° S / 270° W`).
+3. **Upright `[01]..[06]` Module Bus Navigation**: Zero-tilt `0deg` precision alignment, monospace `[01]`..`[06]` indices, live emerald hardware LED dots, sharp `>` tactical chevron cursor, and high-contrast inverted active fill (`#030C08` ink on `#00D68F` in Dark `11.2:1`; `#FFFFFF` ink on `#065F46` in Light `7.8:1`).
+4. **Discrete Telemetry Widgets**: 10-block matrix progress meters (`.ke-meter`), stepped inline oscilloscope sparklines (`.ke-sparkline`), bracketed `[ STATUS ]` badges, cardless timestamped `.ke-log-stream` logs, and persistent bottom `.ke-cmd-dock` command telemetry strip.
 
 ## Stage Choreography (`data-scene`)
 
-Switching views pivots the architectural background planes, diagonal crimson horizon line, giant italic display watermark, and corner halftone stage (`420ms cubic-bezier(0.16, 1, 0.3, 1)`), while incoming hero headers reveal via `clip-path` diagonal mask-unfold and bleeding rank badges spring into place:
-
-| Tab Key | `data-scene` | Watermark | Role |
+| Tab Key | `data-scene` | Coordinate Tag | Role |
 | :--- | :--- | :--- | :--- |
-| `overview` | `overview` | `01 // RANGE` | 5-layer defense architecture, KPI telemetry, benchmark suites |
-| `playground` | `arena` | `02 // ARENA` | Single-turn prompt injection attack vs. defense comparison |
-| `workflows` | `worm` | `03 // WORM` | Multi-turn async inbox/KB and cross-modal two-hop AI worm lab |
-| `multimodal` | `prism` | `04 // OPTIC` | Real PNG/PDF binary steganography contrast reveal and DOM probe |
-| `gateway` | `blueprint` | `05 // GATEWAY` | Production MCP HTTP gateway, HITL queue, supply-chain pinning, policy editor |
-| `reports` | `workspace` | `06 // AUDIT` | Background batch benchmark runner and self-contained report exports |
+| `overview` | `overview` | `SEC.01 // RADAR` | Live threat radar, 5-layer pipeline, KPI telemetry, benchmark suites |
+| `playground` | `arena` | `SEC.02 // ARENA` | Single-turn prompt injection red-vs-blue forensic comparison |
+| `workflows` | `worm` | `SEC.03 // WORM` | Multi-turn async inbox/KB and cross-modal two-hop AI worm lab |
+| `multimodal` | `prism` | `SEC.04 // OPTIC` | Real PNG/PDF binary steganography contrast reveal and DOM probe |
+| `gateway` | `blueprint` | `SEC.05 // GATEWAY` | Production MCP HTTP gateway, HITL queue, supply-chain pinning, policy editor |
+| `reports` | `workspace` | `SEC.06 // AUDIT` | Async batch benchmark runner and self-contained HTML/SVG/MD exports |
 
-## Layout & Ergonomic Guarantees
+## Ergonomic & Security Guarantees
 
-1. **Same-Direction Stepped Nav Rail**: Left navigation uses parallel `-2deg` / `-1deg` tilts with `20px` vertical gaps and a `48px` horizontal corridor separating the rail from the main workspace. Collapses cleanly to a `0deg` horizontal grid on viewports `<= 1040px`.
-2. **Strictly `0deg` Calm Workspaces**: All `<input>`, `<textarea>`, `<select>`, JSON policy editors, MCP config snippets, execution traces, SIEM audit logs, and data tables remain strictly `0deg` horizontal in `JetBrains Mono` / `Space Grotesk` with `tabular-nums`.
-3. **Sharp Framing & Intact Shadows**: Radius capped at `0px-2px`. Skewed ribbons and CTAs use `.ke-ribbon` (`skewX`) + `.ke-unskew` rather than combining `clip-path` and `box-shadow` on the same element.
-4. **WCAG 2.1 AA & Security Hygiene**:
-   - Credential inputs use `type="password"` with `autoComplete="new-password"` inside an accessible `role="dialog"` modal.
-   - SVG report previews render via safe `<img src="data:image/svg+xml;charset=utf-8,...">` without `dangerouslySetInnerHTML`.
-   - All motion honors `@media (prefers-reduced-motion: reduce)`.
+1. **Strictly `0deg` Calm Workspaces (`.ke-calm-surface`)**: All `<input>`, `<textarea>`, `<select>`, JSON policy editors, MCP config snippets, execution traces, SIEM logs, and tables automatically zero `text-shadow`, `transform`, `clip-path`, and background grid patterns for maximum readability.
+2. **Full `prefers-reduced-motion: reduce` Guard**: Radar sweep, pulsing blips, blinking command cursor, loader sweep, and lock-in entrance animations freeze cleanly when reduced motion is enabled.
+3. **Security Hygiene**: Operator credential input uses `type="password"` with `autoComplete="new-password"` inside an accessible `role="dialog"` modal; SVG report previews render via safe `<img src="data:image/svg+xml;charset=utf-8,...">` without `dangerouslySetInnerHTML`.
